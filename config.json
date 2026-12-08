@@ -8,5 +8,5 @@
   "auto_detect_standard_paths": true,
   "poll_interval_seconds": 5,
   "output_json": "map_data.json",
-  "github_repo": "kallimiro92/FICSIT-Leitstand"
+  "github_repo": "kallimiro92/FacMonitoring"
 }
