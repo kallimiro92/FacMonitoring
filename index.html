@@ -3366,6 +3366,8 @@
         let sinkData = { sinkCount: 0, coupons: 0, totalPoints: 0, totalPointsStd: 0, totalPointsDna: 0, levelStd: 0, levelDna: 0, pointsPerMin: 0, nextCouponPct: 0, nextCouponRemaining: 1000 };
         let storageData = { totalContainers: 0, emptyContainers: 0, sinkExcludedContainers: 0, totalStoredItems: 0, fullOrAlmostFull: 0, items: [] };
         let mapItemsData = [];
+        let mapLinesData = [];
+        let mapFoundationsData = [];
         let hardDrivesData = { collected: 0, total: 118, remaining: 118, minersMk1: 0, minersMk2: 0, minersMk3: 0, oilPumps: 0, totalMiners: 0, unassignedMiners: 0 };
         let minersData = [];
         let cloudDepotsData = [];
@@ -3840,9 +3842,32 @@
         const mapState = {
             cx: 0, cy: 0, scale: 0.4,
             filter: 'all',
+            showPowerLines: true,
+            showFoundations: true,
             dragging: false, dragStartX: 0, dragStartY: 0, startCx: 0, startCy: 0,
             initialized: false, bound: false
         };
+
+        // Topographische Vektor-Weltkarte (Satisfactory Koordinaten in Metern: X -3250..4250, Y -3750..3750)
+        const SAT_CONTINENT_POLY = [
+            [-2800, -1400], [-2600, -2300], [-1900, -2700], [-900, -2800], [-200, -3200],
+            [700, -3200], [1600, -2800], [2700, -2900], [3600, -2400], [3900, -1400],
+            [3700, -300], [3400, 600], [3500, 1500], [2800, 2300], [2100, 2800],
+            [1100, 3000], [200, 2900], [-600, 3100], [-1600, 2900], [-2300, 2300],
+            [-2500, 1400], [-2800, 500], [-2700, -400]
+        ];
+        const SAT_BIOMES = [
+            { x: -750,  y: 2300, rx: 1150, ry: 650, color: 'rgba(56, 161, 105, 0.22)',  name: 'Grasfelder' },
+            { x: -1750, y: -1150, rx: 950, ry: 900, color: 'rgba(194, 142, 82, 0.22)',  name: 'Felswüste' },
+            { x: -150,  y: -1550, rx: 850, ry: 550, color: 'rgba(34, 139, 84, 0.22)',   name: 'Nordwald' },
+            { x: 400,   y: -2550, rx: 1050, ry: 450, color: 'rgba(56, 189, 248, 0.18)', name: 'Spire Coast' },
+            { x: 2550,  y: -1550, rx: 1100, ry: 1050, color: 'rgba(217, 173, 102, 0.22)', name: 'Dünenwüste' },
+            { x: -150,  y: 150,   rx: 1050, ry: 650, color: 'rgba(185, 82, 74, 0.20)',  name: 'Roter Bambuswald' },
+            { x: 2400,  y: 350,   rx: 800,  ry: 700, color: 'rgba(74, 118, 92, 0.24)',  name: 'Sumpf' },
+            { x: 1650,  y: 1950,  rx: 850,  ry: 650, color: 'rgba(49, 130, 206, 0.22)', name: 'Blauer Krater' },
+            { x: -2300, y: 650,   rx: 480,  ry: 850, color: 'rgba(236, 201, 75, 0.20)', name: 'Goldküste' },
+            { x: -200,  y: -600,  rx: 550,  ry: 420, color: 'rgba(45, 165, 210, 0.20)', name: 'Kraterseen' },
+        ];
 
         function getFilteredMapItems() {
             const list = Array.isArray(mapItemsData) ? mapItemsData : [];
@@ -3982,7 +4007,58 @@
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             ctx.clearRect(0, 0, w, h);
 
-            // Dynamisches Meter-Raster
+            const toSX = (wx) => w / 2 + (wx - mapState.cx) * mapState.scale;
+            const toSY = (wy) => h / 2 + (wy - mapState.cy) * mapState.scale;
+
+            // 1. Ozean-Hintergrund & Kontinent-Relief
+            ctx.fillStyle = '#071320';
+            ctx.fillRect(0, 0, w, h);
+
+            ctx.save();
+            ctx.beginPath();
+            SAT_CONTINENT_POLY.forEach((pt, idx) => {
+                const px = toSX(pt[0]), py = toSY(pt[1]);
+                if (idx === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+            });
+            ctx.closePath();
+            ctx.fillStyle = '#121c29';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // 2. Biom-Farbzonen & Beschriftungen innerhalb der Insel
+            ctx.clip();
+            SAT_BIOMES.forEach(b => {
+                const bx = toSX(b.x), by = toSY(b.y);
+                const brx = b.rx * mapState.scale, bry = b.ry * mapState.scale;
+                if (bx + brx < 0 || bx - brx > w || by + bry < 0 || by - bry > h) return;
+                ctx.beginPath();
+                ctx.ellipse(bx, by, Math.max(4, brx), Math.max(4, bry), 0, 0, Math.PI * 2);
+                ctx.fillStyle = b.color;
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            });
+            ctx.restore();
+
+            // Biom-Namen (dezent, lesbar bei Übersicht & Zoom)
+            ctx.save();
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const bFont = Math.max(10, Math.min(15, Math.round(11 + mapState.scale * 2)));
+            ctx.font = `600 ${bFont}px "Segoe UI", sans-serif`;
+            SAT_BIOMES.forEach(b => {
+                const bx = toSX(b.x), by = toSY(b.y);
+                if (bx < -80 || bx > w + 80 || by < -30 || by > h + 30) return;
+                ctx.fillStyle = 'rgba(203, 213, 225, 0.36)';
+                ctx.fillText(b.name, bx, by);
+            });
+            ctx.restore();
+
+            // 3. Dynamisches Meter-Raster
             const rawStep = 90 / mapState.scale;
             const mag = Math.pow(10, Math.floor(Math.log10(Math.max(1, rawStep))));
             const step = rawStep / mag < 2 ? mag : (rawStep / mag < 5 ? mag * 2 : mag * 5);
@@ -3991,55 +4067,122 @@
             const topW = mapState.cy - (h / 2) / mapState.scale;
             const botW = mapState.cy + (h / 2) / mapState.scale;
 
-            ctx.strokeStyle = 'rgba(0, 240, 255, 0.08)';
+            ctx.strokeStyle = 'rgba(0, 240, 255, 0.06)';
             ctx.lineWidth = 1;
             ctx.beginPath();
             for (let gx = Math.floor(leftW / step) * step; gx <= rightW; gx += step) {
-                const sx = w / 2 + (gx - mapState.cx) * mapState.scale;
+                const sx = toSX(gx);
                 ctx.moveTo(sx, 0); ctx.lineTo(sx, h);
             }
             for (let gy = Math.floor(topW / step) * step; gy <= botW; gy += step) {
-                const sy = h / 2 + (gy - mapState.cy) * mapState.scale;
+                const sy = toSY(gy);
                 ctx.moveTo(0, sy); ctx.lineTo(w, sy);
             }
             ctx.stroke();
 
-            // Achsen-Nullpunkt (0,0)
-            const ox = w / 2 + (0 - mapState.cx) * mapState.scale;
-            const oy = h / 2 + (0 - mapState.cy) * mapState.scale;
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-            ctx.beginPath();
-            ctx.moveTo(ox, 0); ctx.lineTo(ox, h);
-            ctx.moveTo(0, oy); ctx.lineTo(w, oy);
-            ctx.stroke();
+            // 4. Fundamente (8m x 8m Bodenplatten als Fabrik-Grundriss)
+            if (mapState.showFoundations && Array.isArray(mapFoundationsData) && mapFoundationsData.length) {
+                const fSize = Math.max(2, 8 * mapState.scale);
+                ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+                ctx.lineWidth = 0.7;
+                for (let i = 0; i < mapFoundationsData.length; i++) {
+                    const fx = toSX(mapFoundationsData[i][0]);
+                    const fy = toSY(mapFoundationsData[i][1]);
+                    if (fx < -fSize || fx > w + fSize || fy < -fSize || fy > h + fSize) continue;
+                    ctx.fillRect(fx - fSize / 2, fy - fSize / 2, fSize, fSize);
+                    if (fSize >= 6) ctx.strokeRect(fx - fSize / 2, fy - fSize / 2, fSize, fSize);
+                }
+            }
 
-            // Alle gefilterten Gebäude zeichnen
+            // 5. Stromleitungen (gelbe Verbindungslinien zwischen Masten, Generatoren & Maschinen)
+            if (mapState.showPowerLines && Array.isArray(mapLinesData) && mapLinesData.length) {
+                ctx.strokeStyle = 'rgba(255, 208, 0, 0.45)';
+                ctx.lineWidth = Math.max(1, Math.min(2.2, mapState.scale * 0.7));
+                ctx.beginPath();
+                for (let i = 0; i < mapLinesData.length; i++) {
+                    const ln = mapLinesData[i];
+                    const x1 = toSX(ln[0]), y1 = toSY(ln[1]);
+                    const x2 = toSX(ln[2]), y2 = toSY(ln[3]);
+                    if ((x1 < -30 && x2 < -30) || (x1 > w + 30 && x2 > w + 30) || (y1 < -30 && y2 < -30) || (y1 > h + 30 && y2 > h + 30)) continue;
+                    ctx.moveTo(x1, y1);
+                    ctx.lineTo(x2, y2);
+                }
+                ctx.stroke();
+            }
+
+            // 6. Alle gefilterten Gebäude mit eigenen Formen & Beschriftungen beim Zoomen
             const items = getFilteredMapItems();
+            const showLabels = mapState.scale >= 0.75;
+            ctx.font = '600 10px "Segoe UI", sans-serif';
+            ctx.textAlign = 'center';
             for (let i = 0; i < items.length; i++) {
                 const it = items[i];
-                const sx = w / 2 + (it.x - mapState.cx) * mapState.scale;
-                const sy = h / 2 + (it.y - mapState.cy) * mapState.scale;
-                if (sx < -20 || sx > w + 20 || sy < -20 || sy > h + 20) continue;
-                const st = MAP_CAT_STYLES[it.cat] || { color: '#94a3b8', r: 4 };
-                const r = Math.max(3, Math.min(11, st.r * (0.75 + Math.min(1.1, mapState.scale * 0.4))));
+                const sx = toSX(it.x);
+                const sy = toSY(it.y);
+                if (sx < -25 || sx > w + 25 || sy < -25 || sy > h + 25) continue;
+                const st = MAP_CAT_STYLES[it.cat] || { color: '#94a3b8', r: 4.5 };
+                const r = Math.max(3.5, Math.min(12, st.r * (0.75 + Math.min(1.2, mapState.scale * 0.45))));
+                const col = it.ok === false ? '#ff3355' : st.color;
 
-                ctx.beginPath();
-                ctx.arc(sx, sy, r, 0, Math.PI * 2);
-                ctx.fillStyle = it.ok === false ? '#ff3355' : st.color;
-                ctx.fill();
+                ctx.fillStyle = col;
+                ctx.strokeStyle = 'rgba(7, 11, 18, 0.85)';
+                ctx.lineWidth = 1.2;
 
+                if (it.cat === 'hub') {
+                    // Großes Cyan-Sechseck für den HUB
+                    ctx.beginPath();
+                    for (let k = 0; k < 6; k++) {
+                        const ang = (Math.PI / 3) * k - Math.PI / 6;
+                        const hx = sx + (r + 2) * Math.cos(ang);
+                        const hy = sy + (r + 2) * Math.sin(ang);
+                        if (k === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy);
+                    }
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+                } else if (it.cat === 'storage' || it.cat === 'prod' || it.cat === 'logistics') {
+                    // Rechteckiges Gebäude-/Container-Symbol
+                    const rw = it.cat === 'logistics' ? r * 2.4 : r * 1.9;
+                    const rh = it.cat === 'storage' ? r * 1.5 : r * 1.7;
+                    ctx.fillRect(sx - rw / 2, sy - rh / 2, rw, rh);
+                    ctx.strokeRect(sx - rw / 2, sy - rh / 2, rw, rh);
+                } else if (it.cat === 'miner' || it.cat === 'sink') {
+                    // Diamant-Symbol für Miner & Schredder
+                    ctx.beginPath();
+                    ctx.moveTo(sx, sy - r * 1.25);
+                    ctx.lineTo(sx + r * 1.15, sy);
+                    ctx.lineTo(sx, sy + r * 1.25);
+                    ctx.lineTo(sx - r * 1.15, sy);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+                } else {
+                    // Kraftwerk / Strom: Quadrat mit hellem Kern
+                    ctx.fillRect(sx - r, sy - r, r * 2, r * 2);
+                    ctx.strokeRect(sx - r, sy - r, r * 2, r * 2);
+                }
+
+                // Störungs-Ring (rot) oder HUB-Ring (cyan)
                 if (it.ok === false || it.cat === 'hub') {
                     ctx.beginPath();
-                    ctx.arc(sx, sy, r + 3.5, 0, Math.PI * 2);
-                    ctx.strokeStyle = it.ok === false ? 'rgba(255, 51, 85, 0.85)' : 'rgba(0, 240, 255, 0.85)';
-                    ctx.lineWidth = 1.6;
+                    ctx.arc(sx, sy, r + 4.5, 0, Math.PI * 2);
+                    ctx.strokeStyle = it.ok === false ? 'rgba(255, 51, 85, 0.9)' : 'rgba(0, 240, 255, 0.9)';
+                    ctx.lineWidth = 1.8;
                     ctx.stroke();
+                }
+
+                // Beschriftung direkt am Gebäude (HUB immer, andere beim Reinzoomen)
+                if (it.cat === 'hub' || showLabels) {
+                    ctx.fillStyle = it.cat === 'hub' ? '#00f0ff' : 'rgba(241, 245, 249, 0.88)';
+                    ctx.fillText(it.label, sx, sy - r - 5);
                 }
             }
 
             const comp = document.getElementById('mapCompassInfo');
             if (comp) {
-                comp.innerText = `N ↑ · ${items.length} Gebäude · Raster: ${step} m · Mausrad = Zoom`;
+                const lCnt = Array.isArray(mapLinesData) ? mapLinesData.length : 0;
+                comp.innerText = `N ↑ · ${items.length} Gebäude · ${lCnt} Stromkabel · Raster: ${step} m`;
             }
         }
 
@@ -5672,6 +5815,8 @@
             if (liveData.power) { powerData = liveData.power; renderPowerKpi(); }
             if (liveData.sink) { sinkData = liveData.sink; renderSinkKpi(); }
             if (liveData.storage) { storageData = liveData.storage; renderStorageView(); }
+            if (Array.isArray(liveData.mapLines)) { mapLinesData = liveData.mapLines; }
+            if (Array.isArray(liveData.mapFoundations)) { mapFoundationsData = liveData.mapFoundations; }
             if (Array.isArray(liveData.mapItems)) {
                 mapItemsData = liveData.mapItems;
                 const bMap = document.getElementById('badge-map');

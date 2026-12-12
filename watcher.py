@@ -1054,6 +1054,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
     container_map = {}       # inst_path -> "Lager Mk.1" / "Lager Mk.2"
     drone_station_map = {}   # inst_path -> "Drohnenhafen"
     truck_station_map = {}   # inst_path -> "LKW-Station"
+    foundation_coords = []   # [(x, y), ...] für Fabrik-Bodenplatten auf der Karte
     wagon_instances = []     # Liste aller BP_FreightWagon_C Instanzen in Reihenfolge
 
     storage_power_count = 0
@@ -1111,6 +1112,8 @@ def parse_savegame(file_path: Path, previous_state: dict):
         elif cls_b == b"Build_HubTerminal_C":
             if pos_xy:
                 hub_coords.append(pos_xy)
+        elif cls_b.startswith(b"Build_Foundation") and pos_xy and len(foundation_coords) < 4000:
+            foundation_coords.append((round(pos_xy[0]), round(pos_xy[1])))
         elif cls_b in (b"Build_StorageContainerMk1_C", b"Build_StorageContainerMk2_C"):
             storage_container_count += 1
             container_map[inst_path] = "Lager Mk.2" if cls_b == b"Build_StorageContainerMk2_C" else "Lager Mk.1"
@@ -2947,6 +2950,33 @@ def parse_savegame(file_path: Path, previous_state: dict):
     if len(map_items) > 4000:
         map_items = map_items[:4000]
 
+    # Stromleitungen (PowerLines) als Verbindungslinien für die Fabrik-Karte
+    short_coords = {}
+    for full_p, xy in actor_coords.items():
+        sh = full_p.split(":PersistentLevel.")[-1] if ":PersistentLevel." in full_p else full_p
+        short_coords[sh] = xy
+    map_lines = []
+    seen_lines = set()
+    pl_pair_pat = re.compile(
+        rb"PersistentLevel\.([A-Za-z0-9_]+)\.PowerConnection[0-9]*\x00.{1,100}?PersistentLevel\.([A-Za-z0-9_]+)\.PowerConnection[0-9]*\x00",
+        re.DOTALL,
+    )
+    for plm in pl_pair_pat.finditer(raw, body_start):
+        a = plm.group(1).decode("ascii", "ignore")
+        b = plm.group(2).decode("ascii", "ignore")
+        if a == b or a not in short_coords or b not in short_coords:
+            continue
+        key = (a, b) if a < b else (b, a)
+        if key in seen_lines:
+            continue
+        seen_lines.add(key)
+        x1, y1 = short_coords[a]
+        x2, y2 = short_coords[b]
+        if math.hypot(x2 - x1, y2 - y1) <= 250.0:
+            map_lines.append([round(x1), round(y1), round(x2), round(y2), "p"])
+            if len(map_lines) >= 2500:
+                break
+
     # 6. Persistenter Bau-Verlauf
     now_str = datetime.now().strftime("%H:%M:%S")
     changelog = list(previous_state.get("changelog", []))
@@ -3057,6 +3087,8 @@ def parse_savegame(file_path: Path, previous_state: dict):
         "sink": sink_data,
         "storage": storage_data,
         "mapItems": map_items,
+        "mapLines": map_lines,
+        "mapFoundations": foundation_coords,
         "productions": productions,
         "alerts": alerts,
         "nodes": nodes_list,
