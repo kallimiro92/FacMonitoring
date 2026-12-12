@@ -8,7 +8,7 @@ echo   Erreichbar ueber: http://SERVER-IP:8080
 echo   Beenden mit STRG+C
 echo ============================================================
 echo.
-python watcher.py --server
+python watcher.py --server --open
 if errorlevel 1 (
     echo.
     echo [HINWEIS] Python 3 wurde nicht gefunden.

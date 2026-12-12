@@ -2885,8 +2885,9 @@ def main():
     global IS_SERVER_MODE
     auto_game_mode = "--autostart" in sys.argv
     server_mode_flag = "--server" in sys.argv
+    open_browser_flag = "--open" in sys.argv
     IS_SERVER_MODE = server_mode_flag
-    no_browser = "--no-browser" in sys.argv or auto_game_mode or server_mode_flag
+    no_browser = (not open_browser_flag) and ("--no-browser" in sys.argv or auto_game_mode or server_mode_flag)
 
     print("=" * 64)
     print("  FacMonitoring v1.0 - Live-Telemetrie-Server")
@@ -2896,8 +2897,8 @@ def main():
     host = "0.0.0.0" if server_mode_flag else cfg.get("host", "127.0.0.1")
     port = int(cfg.get("port", DEFAULT_PORT))
 
-    if server_mode_flag and cfg.get("mode") == "win_local":
-        cfg["mode"] = "linux_dedicated" if os.name != "nt" else "win_dedicated"
+    if server_mode_flag and cfg.get("mode") == "win_local" and os.name != "nt":
+        cfg["mode"] = "linux_dedicated"
 
     t = threading.Thread(target=watcher_loop, args=(cfg, auto_game_mode, port), daemon=True)
     t.start()
@@ -2911,6 +2912,16 @@ def main():
         return
 
     print(f"[SERVER] Lauscht auf: {host}:{port}")
+    if server_mode_flag:
+        try:
+            import socket
+            s_ip = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s_ip.connect(("8.8.8.8", 80))
+            lan_ip = s_ip.getsockname()[0]
+            s_ip.close()
+            print(f"[SERVER] Netzwerk-Adresse (IP): http://{lan_ip}:{port}")
+        except Exception:
+            pass
     if not no_browser:
         open_dashboard_browser(url)
 
