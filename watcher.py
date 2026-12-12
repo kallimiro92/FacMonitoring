@@ -224,6 +224,7 @@ EXTRA_POWERED_BUILDINGS = {
     b"Build_GeneratorGeoThermal_C": ("Geothermie-Kraftwerk", True, True, False, False),
     b"Build_GeneratorBiomass_C": ("Biomasse-Brenner", True, True, False, False),
     b"Build_GeneratorBiomass_Automated_C": ("Biomasse-Brenner", True, True, False, False),
+    b"Build_GeneratorIntegratedBiomass_C": ("HUB Biomasse-Brenner", True, True, False, False),
     b"Build_AlienPowerBuilding_C": ("Alien Power Augmenter", True, True, False, False),
     b"Build_DroneStation_C": ("Drohnenhafen", True, False, False, False),
     b"Build_TruckStation_C": ("LKW-Station", True, False, False, False),
@@ -483,6 +484,7 @@ RECIPE_BYPRODUCTS = {
 # Treibstoff-Verbrauch pro Generator bei 100% Takt (Satisfactory 1.0/1.1)
 FUEL_GEN_CONSUMPTION = {
     "Desc_LiquidFuel": ("Treibstoff", 20.0),
+    "Desc_LiquidBiofuel": ("Flüssig-Biotreibstoff", 20.0),
     "Desc_LiquidTurboFuel": ("Turbo-Treibstoff", 7.5),
     "Desc_RocketFuel": ("Raketentreibstoff", 25.0 / 6.0),
     "Desc_IonizedFuel": ("Ionisierter Treibstoff", 3.0),
@@ -935,6 +937,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
         b"Build_GeneratorGeoThermal_C": ("Geothermal Generator", 200.0),
         b"Build_GeneratorBiomass_C": ("Biomasse-Brenner", 30.0),
         b"Build_GeneratorBiomass_Automated_C": ("Biomasse-Brenner", 30.0),
+        b"Build_GeneratorIntegratedBiomass_C": ("HUB Biomasse-Brenner", 20.0),
         b"Build_AlienPowerBuilding_C": ("Alien Power Augmenter", 500.0),
     }
     miner_classes = {
@@ -946,7 +949,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
     header_pat = re.compile(
         rb"/Game/FactoryGame/Buildable/[^\x00]+?/[A-Za-z0-9_]+\.([A-Za-z0-9_]+)\x00"
         rb".{4}[^\x00]+?\x00"
-        rb".{4}([^\x00]+?:PersistentLevel\.[A-Za-z0-9_]+)\x00",
+        rb".{4}([^\x00]+?:PersistentLevel\.[A-Za-z0-9_.-]+)\x00",
         re.DOTALL,
     )
 
@@ -1061,19 +1064,30 @@ def parse_savegame(file_path: Path, previous_state: dict):
         body_start = 0
 
     pinfo_pat = re.compile(
-        rb"mPowerInfo\x00\x0f\x00\x00\x00ObjectProperty\x00.{34}([^\x00]+?:PersistentLevel\.(Build_(?:Generator|AlienPower)[A-Za-z0-9_]+))\.powerInfo\x00",
+        rb"mPowerInfo\x00\x0f\x00\x00\x00ObjectProperty\x00.{34}([^\x00]+?:PersistentLevel\.(Build_(?:Generator|AlienPower)[A-Za-z0-9_.-]+))\.powerInfo\x00",
         re.DOTALL,
     )
     pot_pat = re.compile(rb"mCurrentPotential\x00\x0e\x00\x00\x00FloatProperty\x00(?:\x04\x00\x00\x00\x00\x00\x00\x00|\x00\x00\x00\x00\x04\x00\x00\x00)\x00(.{4})", re.DOTALL)
 
     fuel_counts = Counter()
     fuel_mw = defaultdict(float)
-    gen_fuel_demand = defaultdict(float)  # base_material -> Verbrauch/min durch laufende Kraftwerke
+    gen_pot_map = {}                        # g_path -> mCurrentPotential (Übertaktung)
+    apa_boosted_paths = set()               # Alien Power Augmenter mit Alien Power Matrix (+30%)
+    gen_fuel_demand = defaultdict(float)    # base_material -> Verbrauch/min durch laufende Kraftwerke
     idle_gens = 0
     for m in pinfo_pat.finditer(raw, body_start):
         g_path = m.group(1).decode("ascii", errors="ignore")
         if g_path not in gens:
-            continue
+            # Fallback: Generator anhand des Instanznamens erkennen (z.B. HUB Biomasse-Brenner / neue Pfade)
+            g_short_b = m.group(2)
+            matched_cls = None
+            for cand_cls in gen_classes:
+                if g_short_b.startswith(cand_cls):
+                    matched_cls = cand_cls
+                    break
+            if matched_cls is None:
+                continue
+            gens[g_path] = matched_cls
         before = raw[max(0, m.start() - 300) : m.start()]
         after = raw[m.end() : m.end() + 600]
         block = before + after
@@ -1083,6 +1097,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
             val_p = struct.unpack("<f", pot_m.group(1))[0]
             if math.isfinite(val_p) and 0.01 <= val_p <= 3.0:
                 pot = val_p
+        gen_pot_map[g_path] = pot
 
         cls_b = gens[g_path]
         if cls_b == b"Build_GeneratorFuel_C":
@@ -1103,44 +1118,63 @@ def parse_savegame(file_path: Path, previous_state: dict):
         elif cls_b == b"Build_GeneratorCoal_C":
             gen_fuel_demand["Kohle"] += 15.0 * pot
         elif cls_b == b"Build_GeneratorNuclear_C":
-            gen_fuel_demand["Uran-Brennstab"] += 0.2 * pot
+            if b"Desc_PlutoniumFuelRod" in block:
+                gen_fuel_demand["Plutonium-Brennstab"] += 0.1 * pot
+            elif b"Desc_FicsoniumFuelRod" in block:
+                gen_fuel_demand["Ficsonium-Brennstab"] += 1.0 * pot
+            else:
+                gen_fuel_demand["Uran-Brennstab"] += 0.2 * pot
+        elif cls_b == b"Build_AlienPowerBuilding_C":
+            if b"Desc_AlienPowerMatrix" in block:
+                apa_boosted_paths.add(g_path)
 
-    apa_count = sum(1 for v in gens.values() if v == b"Build_AlienPowerBuilding_C")
-    geo_count = sum(1 for v in gens.values() if v == b"Build_GeneratorGeoThermal_C")
-    coal_count = sum(1 for v in gens.values() if v == b"Build_GeneratorCoal_C")
-    bio_count = sum(1 for v in gens.values() if v in (b"Build_GeneratorBiomass_C", b"Build_GeneratorBiomass_Automated_C"))
-    nuke_count = sum(1 for v in gens.values() if v == b"Build_GeneratorNuclear_C")
+    apa_paths = [p for p, v in gens.items() if v == b"Build_AlienPowerBuilding_C"]
+    geo_paths = [p for p, v in gens.items() if v == b"Build_GeneratorGeoThermal_C"]
+    coal_paths = [p for p, v in gens.items() if v == b"Build_GeneratorCoal_C"]
+    bio_paths = [p for p, v in gens.items() if v in (b"Build_GeneratorBiomass_C", b"Build_GeneratorBiomass_Automated_C")]
+    hub_bio_paths = [p for p, v in gens.items() if v == b"Build_GeneratorIntegratedBiomass_C"]
+    nuke_paths = [p for p, v in gens.items() if v == b"Build_GeneratorNuclear_C"]
 
-    base_mw = (
-        sum(fuel_mw.values())
-        + (apa_count * 500.0)
-        + (geo_count * 200.0)
-        + (coal_count * 75.0)
-        + (bio_count * 30.0)
-        + (nuke_count * 2500.0)
-    )
-    boost_pct = apa_count * 10
+    apa_count = len(apa_paths)
+    geo_count = len(geo_paths)
+    coal_count = len(coal_paths)
+    bio_count = len(bio_paths)
+    hub_bio_count = len(hub_bio_paths)
+    nuke_count = len(nuke_paths)
+
+    coal_mw = sum(75.0 * gen_pot_map.get(p, 1.0) for p in coal_paths)
+    bio_mw = sum(30.0 * gen_pot_map.get(p, 1.0) for p in bio_paths)
+    hub_bio_mw = sum(20.0 * gen_pot_map.get(p, 1.0) for p in hub_bio_paths)
+    nuke_mw = sum(2500.0 * gen_pot_map.get(p, 1.0) for p in nuke_paths)
+    geo_mw = geo_count * 200.0
+    apa_mw = apa_count * 500.0
+
+    base_mw = sum(fuel_mw.values()) + apa_mw + geo_mw + coal_mw + bio_mw + hub_bio_mw + nuke_mw
+    boost_pct = sum(30 if p in apa_boosted_paths else 10 for p in apa_paths)
     total_mw = round(base_mw * (1.0 + boost_pct / 100.0))
 
     fuel_labels = {
         "Desc_LiquidTurboFuel": "Turbo-Treibstoff",
         "Desc_RocketFuel": "Raketentreibstoff",
         "Desc_LiquidFuel": "Treibstoff",
+        "Desc_LiquidBiofuel": "Flüssig-Biotreibstoff",
         "Desc_IonizedFuel": "Ionisierter Treibstoff",
     }
     sources = []
     for f_cls, cnt in fuel_counts.most_common():
         sources.append({"label": fuel_labels.get(f_cls, f_cls), "count": cnt, "mw": f"{round(fuel_mw[f_cls]):,} MW".replace(",", ".")})
     if coal_count:
-        sources.append({"label": "Kohlekraftwerk", "count": coal_count, "mw": f"{coal_count * 75:,} MW".replace(",", ".")})
+        sources.append({"label": "Kohlekraftwerk", "count": coal_count, "mw": f"{round(coal_mw):,} MW".replace(",", ".")})
     if bio_count:
-        sources.append({"label": "Biomasse", "count": bio_count, "mw": f"{bio_count * 30:,} MW".replace(",", ".")})
+        sources.append({"label": "Biomasse-Brenner", "count": bio_count, "mw": f"{round(bio_mw):,} MW".replace(",", ".")})
+    if hub_bio_count:
+        sources.append({"label": "HUB Biomasse", "count": hub_bio_count, "mw": f"{round(hub_bio_mw):,} MW".replace(",", ".")})
     if apa_count:
-        sources.append({"label": "Alien Augmenter", "count": apa_count, "mw": f"{apa_count * 500:,} MW +{boost_pct}%".replace(",", ".")})
+        sources.append({"label": "Alien Augmenter", "count": apa_count, "mw": f"{round(apa_mw):,} MW +{boost_pct}%".replace(",", ".")})
     if geo_count:
-        sources.append({"label": "Geothermie", "count": geo_count, "mw": f"~{geo_count * 200:,} MW".replace(",", ".")})
+        sources.append({"label": "Geothermie", "count": geo_count, "mw": f"~{round(geo_mw):,} MW".replace(",", ".")})
     if nuke_count:
-        sources.append({"label": "Atomkraftwerk", "count": nuke_count, "mw": f"{nuke_count * 2500:,} MW".replace(",", ".")})
+        sources.append({"label": "Atomkraftwerk", "count": nuke_count, "mw": f"{round(nuke_mw):,} MW".replace(",", ".")})
 
     # 2. Produktionsmaschinen: Echte Anschluss-Prüfung (Strom, Band/Rohr-Eingang, Ausgang & Rezept)
     # Zählt pro Maschine, ob PowerConnection / Input / Output mehr als 2x vorkommen (= extern verbunden!)
