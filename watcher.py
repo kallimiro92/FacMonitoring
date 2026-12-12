@@ -2481,11 +2481,19 @@ def parse_savegame(file_path: Path, previous_state: dict):
         power_warn_level = "warn"
         power_warn_text = f"⚠ WASSER-WARNUNG! {water_pump_offline}× Wasser-Extraktor/Pumpe ohne Anschluss, Kraftwerke im Blick behalten!"
     elif total_mw > 0 and total_max_power_mw > total_mw:
+        over_mw = round(total_max_power_mw - total_mw, 1)
         power_warn_level = "warn"
-        power_warn_text = "⚠ Achtung Pionier: Max.-Verbrauch > Kapazität, wenn alles anläuft, knallt die Sicherung!"
+        power_warn_text = f"⚠ Max.-Verbrauch ({round(total_max_power_mw, 1)} MW) über Limit (+{over_mw} MW): unbedingt mehr Strom hinzufügen, sonst fliegt die Sicherung!"
     elif total_mw > 0 and (total_curr_power_mw / total_mw) >= 0.80:
+        curr_pct = round((total_curr_power_mw / total_mw) * 100)
+        free_mw = round(max(0.0, total_mw - total_curr_power_mw), 1)
         power_warn_level = "warn"
-        power_warn_text = "⚡ Stromnetz über 80 % ausgelastet, langsam an das nächste Kraftwerk denken!"
+        power_warn_text = f"⚡ Stromnetz bei {curr_pct}% Auslastung (nur noch {free_mw} MW frei): bald mehr Strom hinzufügen!"
+    elif total_mw > 0 and (total_max_power_mw / total_mw) >= 0.75:
+        max_pct = round((total_max_power_mw / total_mw) * 100)
+        free_max_mw = round(max(0.0, total_mw - total_max_power_mw), 1)
+        power_warn_level = "warn"
+        power_warn_text = f"⚡ Strom-Reserve knapp ({max_pct}% Max.-Verbrauch, nur noch {free_max_mw} MW Puffer): bald mehr Strom hinzufügen!"
     elif total_mw >= 50000:
         power_warn_level = "ok"
         power_warn_text = "⚡ Mega-Stromnetz! Deine Sicherung langweilt sich, genug Power für ganze Kontinente!"
