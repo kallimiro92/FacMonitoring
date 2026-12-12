@@ -498,6 +498,9 @@ BASE_ITEM_ALIASES = {
     "Fester Stahlbarren": "Stahlbarren",
     "Gegossene Schrauben": "Schrauben",
     "Stahlschrauben": "Schrauben",
+    "Biomass_ Leaves": "Biomasse",
+    "Biomass_ Wood": "Biomasse",
+    "Biofuel": "Fester Biotreibstoff",
     "Schlamm-Aluminiumoxid": "Aluminiumoxidlösung",
 }
 
@@ -2750,12 +2753,12 @@ def parse_savegame(file_path: Path, previous_state: dict):
             for sc_m in re.finditer(rb"(Build_StorageContainerMk[12]_C_[0-9]+)\.Output", belt_ctx):
                 sink_connected_containers.add(sc_m.group(1).decode("ascii", "ignore"))
 
-    # Netto-Überschuss (prod - cons) pro Basis-Item aus productions berechnen
+    # Netto-Überschuss (actualOutput - used) pro Basis-Item aus productions berechnen
     net_surplus_by_item = defaultdict(float)
     for pr in productions:
         b_name = base_item_name(pr.get("item", ""))
         if b_name:
-            net_surplus_by_item[b_name] += float(pr.get("surplus", 0.0))
+            net_surplus_by_item[b_name] += float(pr.get("actualOutput", 0.0)) - float(pr.get("used", 0.0))
 
     # Alle StorageContainer-Inventare (24 Slots = Mk.1, 48 Slots = Mk.2) auslesen (UE5.2 + UE5.3 kompatibel)
     arb_slot_pat = re.compile(
