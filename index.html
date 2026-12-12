@@ -5120,9 +5120,28 @@
             setLastUpdated(labelOverride || 'Live-Sync', tsDate, Boolean(highlight));
         }
 
+        let lastAutosaveAppliedAt = 0;
+
         function triggerAutosaveCountdown(liveData) {
+            const metaIso = liveData.meta && liveData.meta.updated_at ? liveData.meta.updated_at : '';
+            const metaFile = liveData.meta && liveData.meta.save_file ? liveData.meta.save_file : '';
+            const metaMtime = liveData.meta && liveData.meta.save_mtime ? Number(liveData.meta.save_mtime) : 0;
+            if (metaIso) lastLiveUpdatedIso = metaIso;
+            if (metaFile) lastLiveSaveFile = metaFile;
+            if (metaMtime) lastLiveSaveMtime = metaMtime;
+
+            // Falls der 5s-Countdown bereits läuft: NICHT neu starten, nur frische Daten vormerken!
+            if (autosaveTimerId) {
+                pendingAutosaveData = liveData;
+                return;
+            }
+            // Kurze 15s-Sperre nach einem abgeschlossenen Countdown: Nachzügler lautlos übernehmen
+            if (Date.now() - lastAutosaveAppliedAt < 15000) {
+                applyLivePayload(liveData, 'Autosave', true);
+                return;
+            }
+
             pendingAutosaveData = liveData;
-            if (autosaveTimerId) clearInterval(autosaveTimerId);
 
             const bd = document.getElementById('autosaveModalBackdrop');
             const txt = document.getElementById('autosaveFunnyText');
@@ -5131,7 +5150,7 @@
             const bar = document.getElementById('autosaveBarFill');
 
             const msg = FacMonitoring_FUNNY_MESSAGES[Math.floor(Math.random() * FacMonitoring_FUNNY_MESSAGES.length)];
-            const fname = (liveData.meta && liveData.meta.save_file) ? liveData.meta.save_file : 'Neues Autosave';
+            const fname = metaFile || 'Neues Autosave';
             if (txt) txt.innerText = msg;
             if (hint) hint.innerText = `💾 Spielstand: ${fname}`;
 
@@ -5155,6 +5174,7 @@
                 clearInterval(autosaveTimerId);
                 autosaveTimerId = null;
             }
+            lastAutosaveAppliedAt = Date.now();
             const bd = document.getElementById('autosaveModalBackdrop');
             if (bd) bd.classList.remove('open');
             if (pendingAutosaveData) {
