@@ -2554,6 +2554,81 @@ def parse_savegame(file_path: Path, previous_state: dict):
         "truckPowerMW": round(truck_power_mw),
     }
 
+    # 5b. AWESOME-Schredder & druckbare Coupons (ResourceSinkSubsystem)
+    sink_count = sum(1 for cls_b in extra_buildings_map.values() if cls_b == b"Build_ResourceSink_C")
+    sink_coupons = 0
+    sink_points_std = 0
+    sink_points_dna = 0
+    sink_level_std = 0
+    sink_level_dna = 0
+    sink_ppm = 0
+    sink_next_pct = 0
+    sink_next_rem = 1000
+
+    sink_anchor = raw.find(b"mCurrentPointLevels\x00")
+    if sink_anchor != -1:
+        sblk = raw[max(0, sink_anchor - 500) : min(raw_len, sink_anchor + 2500)]
+        # Druckbare Coupons (mNumResourceSinkCoupons -> IntProperty)
+        cm = re.search(rb"mNumResourceSinkCoupons\x00\x0c\x00\x00\x00IntProperty\x00.{9}(.{4})", sblk, re.DOTALL)
+        if cm:
+            val_c = struct.unpack("<i", cm.group(1))[0]
+            if 0 <= val_c <= 100000:
+                sink_coupons = val_c
+        # Gesamtpunkte Standard & DNA (mTotalPoints -> ArrayProperty Int64Property)
+        tm = re.search(rb"mTotalPoints\x00\x0e\x00\x00\x00ArrayProperty\x00.{8}.{4}Int64Property\x00\x00(.{4})", sblk, re.DOTALL)
+        if tm:
+            arr_cnt = struct.unpack("<i", tm.group(1))[0]
+            arr_pos = tm.end()
+            if 1 <= arr_cnt <= 4 and arr_pos + arr_cnt * 8 <= len(sblk):
+                pts = struct.unpack_from(f"<{arr_cnt}q", sblk, arr_pos)
+                sink_points_std = max(0, pts[0])
+                if arr_cnt >= 2:
+                    sink_points_dna = max(0, pts[1])
+        # Aktuelle Coupon-Stufen (mCurrentPointLevels -> ArrayProperty IntProperty)
+        lm = re.search(rb"mCurrentPointLevels\x00\x0e\x00\x00\x00ArrayProperty\x00.{8}.{4}IntProperty\x00\x00(.{4})", sblk, re.DOTALL)
+        if lm:
+            lvl_cnt = struct.unpack("<i", lm.group(1))[0]
+            lvl_pos = lm.end()
+            if 1 <= lvl_cnt <= 4 and lvl_pos + lvl_cnt * 4 <= len(sblk):
+                lvls = struct.unpack_from(f"<{lvl_cnt}i", sblk, lvl_pos)
+                sink_level_std = max(0, lvls[0])
+                if lvl_cnt >= 2:
+                    sink_level_dna = max(0, lvls[1])
+        # Punkte pro Minute aus mGlobalPointHistoryValues -> Values (ArrayProperty IntProperty)
+        hist_ppm_vals = []
+        for vm in re.finditer(rb"Values\x00\x0e\x00\x00\x00ArrayProperty\x00.{8}.{4}IntProperty\x00\x00(.{4})", sblk, re.DOTALL):
+            vcnt = struct.unpack("<i", vm.group(1))[0]
+            vpos = vm.end()
+            if 1 <= vcnt <= 20 and vpos + vcnt * 4 <= len(sblk):
+                vals = struct.unpack_from(f"<{vcnt}i", sblk, vpos)
+                # Letzter gültiger Wert (meist letzter Eintrag im 10-Minuten-Verlauf)
+                last_v = vals[-1] if vals[-1] > 0 else (max(vals) if any(x > 0 for x in vals) else 0)
+                hist_ppm_vals.append(max(0, last_v))
+        if hist_ppm_vals:
+            sink_ppm = sum(hist_ppm_vals[:2])
+
+        # Fortschritt bis zum nächsten Standard-Coupon berechnen (Satisfactory 1.0/1.1 Formel)
+        if sink_level_std <= 5000:
+            cum_prev = sum(1000 if i < 3 else (250 * ((i // 3) ** 2) + 1000) for i in range(sink_level_std))
+            curr_cost = 1000 if sink_level_std < 3 else (250 * ((sink_level_std // 3) ** 2) + 1000)
+            in_curr = max(0, sink_points_std - cum_prev)
+            if curr_cost > 0:
+                sink_next_pct = min(99, max(0, round((in_curr / curr_cost) * 100)))
+                sink_next_rem = max(0, curr_cost - in_curr)
+
+    sink_data = {
+        "sinkCount": sink_count,
+        "coupons": sink_coupons,
+        "totalPoints": sink_points_std + sink_points_dna,
+        "totalPointsStd": sink_points_std,
+        "totalPointsDna": sink_points_dna,
+        "levelStd": sink_level_std,
+        "levelDna": sink_level_dna,
+        "pointsPerMin": sink_ppm,
+        "nextCouponPct": sink_next_pct,
+        "nextCouponRemaining": sink_next_rem,
+    }
+
     # 6. Persistenter Bau-Verlauf
     now_str = datetime.now().strftime("%H:%M:%S")
     changelog = list(previous_state.get("changelog", []))
@@ -2661,6 +2736,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
             "storage_containers": storage_container_count,
         },
         "power": power_data,
+        "sink": sink_data,
         "productions": productions,
         "alerts": alerts,
         "nodes": nodes_list,

@@ -332,10 +332,10 @@
             display: flex;
         }
 
-        /* Kompakte Info-Leiste: Strom, Produktion & Störungsmelder */
+        /* Kompakte Info-Leiste: Strom, Produktion, Störungsmelder & AWESOME-Schredder */
         .kpi-strip {
             display: grid;
-            grid-template-columns: 1.45fr 1fr 0.85fr;
+            grid-template-columns: 1.35fr 0.95fr 0.9fr 0.78fr;
             gap: 7px;
             flex-shrink: 0;
         }
@@ -361,6 +361,11 @@
         .kpi-box.cyan-box { border-left: 4px solid var(--neon-cyan); }
         .kpi-box.purple-box { border-left: 4px solid var(--neon-purple); }
         .kpi-box.orange-box { border-left: 4px solid var(--neon-orange); }
+        .kpi-box.sink-box { border-left: 4px solid var(--neon-orange); }
+        .kpi-box.sink-box.has-coupons {
+            border-left-color: var(--neon-yellow);
+            background: rgba(255, 208, 0, 0.05);
+        }
         .kpi-box.alert-box {
             border-left: 4px solid var(--neon-red);
             cursor: pointer;
@@ -2074,6 +2079,16 @@
                         <div class="aqp-list" id="alertQuickList"></div>
                     </div>
                 </div>
+
+                <div class="kpi-box sink-box" id="kpiSinkBox" title="AWESOME-Schredder Status &amp; druckbare Coupons">
+                    <div class="kpi-main" style="width:100%;">
+                        <span class="kpi-label" id="kpiSinkLabel">🎟 AWESOME-Schredder</span>
+                        <span class="kpi-value" id="kpiSinkCoupons" style="color:var(--neon-orange);">0 Coupons</span>
+                        <span class="kpi-sub" id="kpiSinkRate">0 Pkt./min · 0× Schredder</span>
+                        <span class="kpi-sub" id="kpiSinkNext">Nächster Coupon: 0%</span>
+                        <div class="power-usage-bar" title="Fortschritt bis zum nächsten Coupon"><div id="sinkProgressFill" class="power-usage-fill" style="width:0%; background:linear-gradient(90deg, var(--neon-orange), var(--neon-yellow));"></div></div>
+                    </div>
+                </div>
             </div>
 
             <div class="panel-box grow">
@@ -3113,6 +3128,7 @@
         };
 
         let liveMeta = { active_machines: 0, built_machines: 0, prod_power_mw: 0, max_power_mw: 0, storage_containers: 0 };
+        let sinkData = { sinkCount: 0, coupons: 0, totalPoints: 0, totalPointsStd: 0, totalPointsDna: 0, levelStd: 0, levelDna: 0, pointsPerMin: 0, nextCouponPct: 0, nextCouponRemaining: 1000 };
         let hardDrivesData = { collected: 0, total: 118, remaining: 118, minersMk1: 0, minersMk2: 0, minersMk3: 0, oilPumps: 0, totalMiners: 0, unassignedMiners: 0 };
         let minersData = [];
         let cloudDepotsData = [];
@@ -3485,6 +3501,55 @@
                 }
                 container.appendChild(bioChip);
             }
+        }
+
+        function formatCompactPts(n) {
+            const v = Number(n) || 0;
+            if (v >= 1_000_000_000) return (v / 1_000_000_000).toLocaleString('de-DE', { maximumFractionDigits: 2 }) + ' Mrd.';
+            if (v >= 1_000_000) return (v / 1_000_000).toLocaleString('de-DE', { maximumFractionDigits: 2 }) + ' Mio.';
+            if (v >= 10_000) return (v / 1_000).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + 'k';
+            return Math.round(v).toLocaleString('de-DE');
+        }
+
+        function renderSinkKpi() {
+            const box = document.getElementById('kpiSinkBox');
+            const cEl = document.getElementById('kpiSinkCoupons');
+            const rEl = document.getElementById('kpiSinkRate');
+            const nEl = document.getElementById('kpiSinkNext');
+            const bar = document.getElementById('sinkProgressFill');
+            if (!box || !cEl) return;
+
+            const s = sinkData || {};
+            const coupons = Number(s.coupons) || 0;
+            const sinks = Number(s.sinkCount) || 0;
+            const ppm = Number(s.pointsPerMin) || 0;
+            const pct = Math.min(100, Math.max(0, Number(s.nextCouponPct) || 0));
+            const rem = Number(s.nextCouponRemaining) || 0;
+            const lvl = (Number(s.levelStd) || 0) + (Number(s.levelDna) || 0);
+            const totalPts = Number(s.totalPoints) || 0;
+
+            box.classList.toggle('has-coupons', coupons > 0);
+            if (coupons > 0) {
+                cEl.style.color = 'var(--neon-yellow)';
+                cEl.innerText = coupons === 1 ? '1 Coupon druckbar!' : `${coupons.toLocaleString('de-DE')} Coupons druckbar!`;
+            } else {
+                cEl.style.color = 'var(--neon-orange)';
+                cEl.innerText = '0 Coupons';
+            }
+
+            if (rEl) {
+                rEl.innerText = `${formatCompactPts(ppm)} Pkt./min · ${sinks}× Schredder`;
+            }
+            if (nEl) {
+                if (sinks === 0 && totalPts === 0) {
+                    nEl.innerText = 'Noch kein Schredder gebaut';
+                } else {
+                    const remTxt = rem > 0 ? ` (noch ${formatCompactPts(rem)})` : '';
+                    nEl.innerText = `Nächster: ${pct}%${remTxt} · Stufe ${lvl.toLocaleString('de-DE')}`;
+                }
+            }
+            if (bar) bar.style.width = `${pct}%`;
+            box.title = `AWESOME-Schredder: ${sinks}× gebaut | Druckbare Coupons: ${coupons} | Durchsatz: ${ppm.toLocaleString('de-DE')} Pkt./min | Gesamt: ${totalPts.toLocaleString('de-DE')} Pkt.`;
         }
 
         function formatSurplusBadge(surplus) {
@@ -5019,6 +5084,7 @@
 
             productions = liveData.productions;
             if (liveData.power) { powerData = liveData.power; renderPowerKpi(); }
+            if (liveData.sink) { sinkData = liveData.sink; renderSinkKpi(); }
             if (liveData.alerts) { alertsData = liveData.alerts; renderAlerts(); }
             if (liveData.logistics) { logisticsData = liveData.logistics; }
             if (Array.isArray(liveData.stations)) { stationsData = liveData.stations; }
