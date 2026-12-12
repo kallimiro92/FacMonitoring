@@ -1073,8 +1073,10 @@ def parse_savegame(file_path: Path, previous_state: dict):
     fuel_mw = defaultdict(float)
     gen_pot_map = {}                        # g_path -> mCurrentPotential (Übertaktung)
     apa_boosted_paths = set()               # Alien Power Augmenter mit Alien Power Matrix (+30%)
+    bio_active_fuel_mj = {}                 # g_path -> mCurrentFuelAmount (aktuell brennende MJ)
     gen_fuel_demand = defaultdict(float)    # base_material -> Verbrauch/min durch laufende Kraftwerke
     idle_gens = 0
+    cur_fuel_pat = re.compile(rb"mCurrentFuelAmount\x00\x0e\x00\x00\x00FloatProperty\x00(?:\x04\x00\x00\x00\x00\x00\x00\x00|\x00\x00\x00\x00\x04\x00\x00\x00)\x00(.{4})", re.DOTALL)
     for m in pinfo_pat.finditer(raw, body_start):
         g_path = m.group(1).decode("ascii", errors="ignore")
         if g_path not in gens:
@@ -1127,6 +1129,12 @@ def parse_savegame(file_path: Path, previous_state: dict):
         elif cls_b == b"Build_AlienPowerBuilding_C":
             if b"Desc_AlienPowerMatrix" in block:
                 apa_boosted_paths.add(g_path)
+        elif cls_b in (b"Build_GeneratorBiomass_C", b"Build_GeneratorBiomass_Automated_C", b"Build_GeneratorIntegratedBiomass_C"):
+            cfm = cur_fuel_pat.search(before)
+            if cfm:
+                f_mj = struct.unpack("<f", cfm.group(1))[0]
+                if math.isfinite(f_mj) and 0.0 <= f_mj <= 2000.0:
+                    bio_active_fuel_mj[g_path] = f_mj
 
     apa_paths = [p for p, v in gens.items() if v == b"Build_AlienPowerBuilding_C"]
     geo_paths = [p for p, v in gens.items() if v == b"Build_GeneratorGeoThermal_C"]
@@ -2290,7 +2298,137 @@ def parse_savegame(file_path: Path, previous_state: dict):
     else:
         storage_status = f"Lädt ({storage_charge_pct}%)"
 
-    # 1d. Stromnetz-Frühwarnsystem (Öl-Extraktoren, Treibstoff-Kette, leere Generatoren, Überlast)
+    # 1c2. Biomasse-Vorrat & Restlaufzeit (direkt in Brennern + optional Reserve in Lagercontainern/Förderband)
+    BIOMASS_FUEL_MJ = {
+        "Desc_Leaves_C": ("Blätter", 15.0),
+        "Desc_Mycelia_C": ("Myzel", 20.0),
+        "Desc_FlowerPetals_C": ("Blütenblätter", 100.0),
+        "Desc_Wood_C": ("Holz", 100.0),
+        "Desc_GenericBiomass_C": ("Biomasse", 180.0),
+        "Desc_Biofuel_C": ("Fester Biotreibstoff", 450.0),
+        "Desc_PackagedBiofuel_C": ("Verpackter Biotreibstoff", 750.0),
+    }
+    RESERVE_BIOMASS_CLASSES = {"Desc_GenericBiomass_C", "Desc_Biofuel_C", "Desc_PackagedBiofuel_C"}
+    total_bio_burners = bio_count + hub_bio_count
+    biomass_fuel_info = {
+        "hasBurners": total_bio_burners > 0,
+        "burnerCount": total_bio_burners,
+        "emptyBurners": 0,
+        "inBurnersItems": 0,
+        "inBurnersLabel": "Biomasse",
+        "inBurnersMinutes": 0,
+        "firstEmptyMinutes": 0,
+        "reserveItems": 0,
+        "reserveMinutes": 0,
+        "totalMinutes": 0,
+        "standby": False,
+        "status": "ok",
+    }
+    if total_bio_burners > 0:
+        inv_stack_pat = re.compile(rb"mInventoryStacks\x00\x0e\x00\x00\x00ArrayProperty\x00")
+        item_num_pat = re.compile(
+            rb"(Desc_[A-Za-z0-9_]+_C)\x00.{0,120}?NumItems\x00\x0c\x00\x00\x00IntProperty\x00.{9}(.{4})",
+            re.DOTALL,
+        )
+        burner_fuel_mj_list = []
+        burner_fuel_counts = Counter()
+        empty_bio_burners = 0
+        reserve_bio_items = 0
+        reserve_bio_mj = 0.0
+
+        for im in inv_stack_pat.finditer(raw, body_start):
+            tail_end = raw.find(b"mAllowedItemDescriptors\x00", im.end(), min(raw_len, im.end() + 12000))
+            if tail_end == -1:
+                tail_end = min(raw_len, im.end() + 4000)
+            after_inv = raw[tail_end : min(raw_len, tail_end + 800)]
+            is_gen_fuel_inv = b"mDynamicProductionCapacity\x00" in after_inv
+            inv_blk = raw[im.end() : tail_end]
+
+            if is_gen_fuel_inv:
+                pairs = item_num_pat.findall(inv_blk)
+                found_bio = False
+                b_mj = 0.0
+                for ic_b, num_b in pairs:
+                    ic = ic_b.decode("ascii", "ignore")
+                    qty = struct.unpack("<i", num_b)[0]
+                    if ic in BIOMASS_FUEL_MJ and 0 < qty <= 5000:
+                        lbl, mj_u = BIOMASS_FUEL_MJ[ic]
+                        burner_fuel_counts[lbl] += qty
+                        b_mj += qty * mj_u
+                        found_bio = True
+                if found_bio:
+                    burner_fuel_mj_list.append(b_mj)
+                elif not pairs or all(struct.unpack("<i", n)[0] <= 0 for _, n in pairs):
+                    # Nur als leeren Biomasse-Brenner zählen wenn keine Kohle/Atom-Kraftwerke dominieren
+                    if coal_count == 0 and nuke_count == 0:
+                        empty_bio_burners += 1
+            elif storage_container_count > 0:
+                # Lagercontainer-Reserve (Biomasse / Fester Biotreibstoff fürs Förderband), keine Spielertasche
+                prev_ctx = raw[max(0, im.start() - 350) : im.start()]
+                if b"Char_Player" not in prev_ctx and b"mEquipment" not in prev_ctx and b"mBeltSlot" not in prev_ctx:
+                    for ic_b, num_b in item_num_pat.findall(inv_blk):
+                        ic = ic_b.decode("ascii", "ignore")
+                        if ic in RESERVE_BIOMASS_CLASSES:
+                            qty = struct.unpack("<i", num_b)[0]
+                            if 0 < qty <= 50000:
+                                _, mj_u = BIOMASS_FUEL_MJ[ic]
+                                reserve_bio_items += qty
+                                reserve_bio_mj += qty * mj_u
+
+        # Falls aktive Biomasse-Brenner weniger Stacks haben als gezählte Brenner: Rest als leer markieren
+        if len(burner_fuel_mj_list) < total_bio_burners:
+            empty_bio_burners = max(empty_bio_burners, total_bio_burners - len(burner_fuel_mj_list))
+
+        non_bio_mw = sum(fuel_mw.values()) + apa_mw + geo_mw + coal_mw + nuke_mw
+        bio_cap_mw = bio_mw + hub_bio_mw
+        bio_is_standby = non_bio_mw > 0 and non_bio_mw >= total_curr_power_mw
+        if total_curr_power_mw > 0:
+            bio_load_mw = max(1.0, min(bio_cap_mw, max(0.0, total_curr_power_mw - non_bio_mw)))
+        else:
+            bio_load_mw = max(1.0, bio_cap_mw * 0.5)
+
+        active_mj_sum = sum(bio_active_fuel_mj.values())
+        in_burners_mj = sum(burner_fuel_mj_list) + active_mj_sum
+        in_burners_items = sum(burner_fuel_counts.values())
+        top_bio_label = burner_fuel_counts.most_common(1)[0][0] if burner_fuel_counts else "Biomasse"
+        in_burners_min = round(in_burners_mj / bio_load_mw / 60.0) if in_burners_mj > 0 else 0
+        if empty_bio_burners > 0 and in_burners_items == 0:
+            first_empty_min = 0
+        elif burner_fuel_mj_list:
+            per_burner_mw = bio_load_mw / max(1, len(burner_fuel_mj_list))
+            min_mj = min(burner_fuel_mj_list) + (active_mj_sum / max(1, len(burner_fuel_mj_list)))
+            first_empty_min = round(min_mj / max(0.5, per_burner_mw) / 60.0)
+        else:
+            first_empty_min = in_burners_min
+
+        reserve_min = round(reserve_bio_mj / bio_load_mw / 60.0) if reserve_bio_mj > 0 else 0
+        total_min = in_burners_min + reserve_min
+
+        if bio_is_standby:
+            bio_status = "standby"
+        elif in_burners_items == 0 or (reserve_bio_items == 0 and first_empty_min <= 10) or total_min <= 10:
+            bio_status = "crit"
+        elif (reserve_bio_items == 0 and first_empty_min <= 25) or total_min <= 30:
+            bio_status = "warn"
+        else:
+            bio_status = "ok"
+
+        biomass_fuel_info = {
+            "hasBurners": True,
+            "burnerCount": total_bio_burners,
+            "emptyBurners": empty_bio_burners,
+            "inBurnersItems": in_burners_items,
+            "inBurnersLabel": top_bio_label,
+            "inBurnersMinutes": in_burners_min,
+            "firstEmptyMinutes": first_empty_min,
+            "reserveItems": reserve_bio_items,
+            "reserveMinutes": reserve_min,
+            "totalMinutes": total_min,
+            "standby": bio_is_standby,
+            "status": bio_status,
+        }
+
+    # 1d. Stromnetz-Frühwarnsystem (Öl-Extraktoren, Treibstoff-Kette, Biomasse-Vorrat, leere Generatoren, Überlast)
     FUEL_CHAIN_RECIPES = {
         "Recipe_LiquidFuel_C",
         "Recipe_ResidualFuel_C",
@@ -2328,6 +2466,17 @@ def parse_savegame(file_path: Path, previous_state: dict):
     elif total_mw > 0 and total_curr_power_mw > total_mw:
         power_warn_level = "crit"
         power_warn_text = "🚨 ÜBERLAST! Verbrauch höher als Kapazität, Akkus übernehmen, sonst fliegt die Sicherung!"
+    elif biomass_fuel_info["hasBurners"] and biomass_fuel_info["status"] == "crit":
+        power_warn_level = "crit"
+        b_min = biomass_fuel_info["totalMinutes"] if biomass_fuel_info["reserveItems"] > 0 else biomass_fuel_info["firstEmptyMinutes"]
+        if biomass_fuel_info["inBurnersItems"] == 0:
+            power_warn_text = "🚨 BIOMASSE LEER! Biomasse-Brenner haben kein Material mehr, sofort nachlegen!"
+        else:
+            power_warn_text = f"🚨 BIOMASSE FAST LEER! Noch ca. {b_min} Min. ({biomass_fuel_info['inBurnersItems']}× {biomass_fuel_info['inBurnersLabel']}), bald neues Material holen!"
+    elif biomass_fuel_info["hasBurners"] and biomass_fuel_info["status"] == "warn":
+        power_warn_level = "warn"
+        b_min = biomass_fuel_info["totalMinutes"] if biomass_fuel_info["reserveItems"] > 0 else biomass_fuel_info["firstEmptyMinutes"]
+        power_warn_text = f"⚠ Biomasse-Vorrat niedrig: noch ca. {b_min} Min. ({biomass_fuel_info['inBurnersItems']}× {biomass_fuel_info['inBurnersLabel']}), bald Nachschub sammeln!"
     elif water_pump_offline > 0 and (coal_count > 0 or nuke_count > 0):
         power_warn_level = "warn"
         power_warn_text = f"⚠ WASSER-WARNUNG! {water_pump_offline}× Wasser-Extraktor/Pumpe ohne Anschluss, Kraftwerke im Blick behalten!"
@@ -2355,6 +2504,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
         "storageStatus": storage_status,
         "warningLevel": power_warn_level,
         "warningText": power_warn_text,
+        "biomassFuel": biomass_fuel_info,
         "sources": sources,
     }
 

@@ -3448,6 +3448,43 @@
                 ? `🔋 ${batCnt}× Akku (${batPer} MWh/Stk.): <strong>${batTotal.toLocaleString('de-DE')} MWh · ${escapeHtml(batStat)}</strong>`
                 : `🔋 0× Akku (${batPer} MWh/Stk.): <strong>Kein Akku</strong>`;
             container.appendChild(batChip);
+
+            // Biomasse-Vorrat & Restlaufzeit-Chip (nur sichtbar wenn Biomasse-Brenner vorhanden)
+            const bf = powerData.biomassFuel;
+            if (bf && bf.hasBurners) {
+                const fmtMins = (m) => {
+                    const n = Math.max(0, Math.round(Number(m) || 0));
+                    if (n >= 60) {
+                        const h = Math.floor(n / 60);
+                        const rem = n % 60;
+                        return rem > 0 ? `${h} Std. ${rem} Min.` : `${h} Std.`;
+                    }
+                    return `${n} Min.`;
+                };
+                const bioChip = document.createElement('span');
+                let bioCls = 'kpi-chip battery-chip';
+                if (bf.status === 'crit') bioCls += ' bat-crit';
+                else if (bf.status === 'warn') bioCls += ' bat-warn';
+                bioChip.className = bioCls;
+
+                const inItems = Number(bf.inBurnersItems) || 0;
+                const resItems = Number(bf.reserveItems) || 0;
+                const lbl = bf.inBurnersLabel || 'Biomasse';
+                if (bf.standby) {
+                    bioChip.innerHTML = `🌿 Biomasse-Vorrat: <strong>${inItems.toLocaleString('de-DE')}× ${escapeHtml(lbl)} · Standby</strong>`;
+                    bioChip.title = 'Biomasse-Brenner im Standby (andere Kraftwerke decken den aktuellen Bedarf)';
+                } else if (inItems === 0) {
+                    bioChip.innerHTML = `🌿 Biomasse-Vorrat: <strong>LEER (0 Stk.) · Sofort nachlegen!</strong>`;
+                    bioChip.title = 'Biomasse-Brenner sind leer!';
+                } else {
+                    const mainTime = resItems > 0 ? fmtMins(bf.totalMinutes) : fmtMins(bf.firstEmptyMinutes);
+                    const resTxt = resItems > 0 ? ` + ${resItems.toLocaleString('de-DE')}× Lager` : '';
+                    bioChip.innerHTML = `🌿 Vorrat: <strong>${inItems.toLocaleString('de-DE')}× ${escapeHtml(lbl)}${resTxt} (~${mainTime})</strong>`;
+                    bioChip.title = `Im Brenner: ${inItems}× ${lbl} (erster Brenner leer in ~${fmtMins(bf.firstEmptyMinutes)}, gesamt ~${fmtMins(bf.inBurnersMinutes)})`
+                        + (resItems > 0 ? ` | Reserve in Lagercontainern: ${resItems}× (~${fmtMins(bf.reserveMinutes)})` : '');
+                }
+                container.appendChild(bioChip);
+            }
         }
 
         function formatSurplusBadge(surplus) {
