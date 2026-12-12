@@ -1970,6 +1970,10 @@
                 <span>☁ Cloud (Depot)</span>
                 <span class="nav-badge" id="badge-cloud">0</span>
             </button>
+            <button class="nav-btn" id="btn-storage" onclick="switchView('storage')">
+                <span>📦 Lager &amp; Vorrat</span>
+                <span class="nav-badge" id="badge-storage">0</span>
+            </button>
             <button class="nav-btn" id="btn-alerts" onclick="switchView('alerts')">
                 <span>⚠ Störungsmelder</span>
                 <span class="nav-badge alert-badge" id="badge-alerts">0</span>
@@ -2317,6 +2321,70 @@
                             </tr>
                         </thead>
                         <tbody id="cloudTable"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- Ansicht 3c: Lagercontainer & Vorrat (inkl. Zeit bis voll, ohne Schredder-Ausschuss) -->
+        <section id="view-storage" class="view-section">
+            <div class="kpi-strip logistics-kpi">
+                <div class="kpi-box cyan-box">
+                    <div class="kpi-main">
+                        <span class="kpi-label">📦 Lagercontainer</span>
+                        <span class="kpi-value" id="kpiStorageContainers" style="color:var(--neon-cyan);">0</span>
+                        <span class="kpi-sub" id="kpiStorageEmptySub">0 leer · 0 Schredder-Ausschuss</span>
+                    </div>
+                </div>
+                <div class="kpi-box prod-box">
+                    <div class="kpi-main">
+                        <span class="kpi-label">📊 Eingelagerte Items</span>
+                        <span class="kpi-value prod" id="kpiStorageItemsTotal">0</span>
+                        <span class="kpi-sub" id="kpiStorageTypesSub">0 verschiedene Materialien</span>
+                    </div>
+                </div>
+                <div class="kpi-box power-box">
+                    <div class="kpi-main">
+                        <span class="kpi-label">✅ Volle / fast volle Lager</span>
+                        <span class="kpi-value power" id="kpiStorageFullCount">0</span>
+                        <span class="kpi-sub">Füllstand ab 90%</span>
+                    </div>
+                </div>
+                <div class="kpi-box orange-box">
+                    <div class="kpi-main">
+                        <span class="kpi-label">🎟 Schredder-Trennung</span>
+                        <span class="kpi-value" id="kpiStorageSinkExcl" style="color:var(--neon-orange);">0 ausgeblendet</span>
+                        <span class="kpi-sub">Ausschuss zählt nicht als Lager</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel-box grow">
+                <div class="panel-header-row">
+                    <h2>📦 Eingelagerte Materialien &amp; Restzeit bis voll</h2>
+                    <div class="inline-filters">
+                        <input type="text" id="searchStorage" autocomplete="off" placeholder="Material suchen (z. B. Beton)..." oninput="renderStorageView()">
+                        <select id="filterStorageStatus" autocomplete="off" onchange="renderStorageView()">
+                            <option value="">Alle Materialien</option>
+                            <option value="filling">⏳ Läuft gerade voll</option>
+                            <option value="full">✅ Voll / fast voll (ab 85%)</option>
+                            <option value="draining">⚠ Verbrauch höher als Zulauf</option>
+                            <option value="idle">⏸ Kein Zulauf (0 / min)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="scroll-area">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Material</th>
+                                <th>Container</th>
+                                <th>Aktuell im Lager / Max</th>
+                                <th>Netto-Zulauf</th>
+                                <th>Bis wann voll / Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="storageTable"></tbody>
                     </table>
                 </div>
             </div>
@@ -3129,6 +3197,7 @@
 
         let liveMeta = { active_machines: 0, built_machines: 0, prod_power_mw: 0, max_power_mw: 0, storage_containers: 0 };
         let sinkData = { sinkCount: 0, coupons: 0, totalPoints: 0, totalPointsStd: 0, totalPointsDna: 0, levelStd: 0, levelDna: 0, pointsPerMin: 0, nextCouponPct: 0, nextCouponRemaining: 1000 };
+        let storageData = { totalContainers: 0, emptyContainers: 0, sinkExcludedContainers: 0, totalStoredItems: 0, fullOrAlmostFull: 0, items: [] };
         let hardDrivesData = { collected: 0, total: 118, remaining: 118, minersMk1: 0, minersMk2: 0, minersMk3: 0, oilPumps: 0, totalMiners: 0, unassignedMiners: 0 };
         let minersData = [];
         let cloudDepotsData = [];
@@ -3213,6 +3282,7 @@
                 lines: ['Aktive Produktionslinien', 'Alle im Savegame erkannten Maschinen-Cluster inkl. freiem Überschuss'],
                 logistics: ['Logistik (Züge, Drohnen & LKW)', 'Getrennte Übersicht für Zugnetz, Drohnen und LKW/Traktoren inkl. Strom & Durchsatz'],
                 cloud: ['Cloud / Dimensionsdepot (Mercer-Container)', 'Alle gebauten Uploader auf der Karte, sofort sehen, welches Material liefert oder leer ist'],
+                storage: ['Lager & Vorrat (Container)', 'Alle eingelagerten Materialien, Füllstände & Restzeit bis voll (ohne Schredder-Ausschuss)'],
                 alerts: ['Störungsmelder & Diagnose', 'Maschinen mit 0% Produktion, Pause, Engpass oder fehlendem Brennstoff'],
                 changelog: ['Bau-Verlauf (Autosave-Log)', 'Zusammengefasste Änderungen zwischen Autosaves ohne Fundament-/Band-Spam'],
                 planner: ['Projektplaner (Vorwärts-Rechner)', 'Rohstoff/min eingeben, Rezepte Schritt für Schritt verketten, Schnecken (250%) & Strom berechnen'],
@@ -3550,6 +3620,101 @@
             }
             if (bar) bar.style.width = `${pct}%`;
             box.title = `AWESOME-Schredder: ${sinks}× gebaut | Druckbare Coupons: ${coupons} | Durchsatz: ${ppm.toLocaleString('de-DE')} Pkt./min | Gesamt: ${totalPts.toLocaleString('de-DE')} Pkt.`;
+        }
+
+        function formatDurationMins(m) {
+            const n = Math.max(0, Math.round(Number(m) || 0));
+            if (n >= 1440) {
+                const d = Math.floor(n / 1440);
+                const h = Math.floor((n % 1440) / 60);
+                return h > 0 ? `${d} T ${h} Std.` : `${d} Tage`;
+            }
+            if (n >= 60) {
+                const h = Math.floor(n / 60);
+                const rem = n % 60;
+                return rem > 0 ? `${h} Std. ${rem} Min.` : `${h} Std.`;
+            }
+            return `${n} Min.`;
+        }
+
+        function renderStorageView() {
+            const st = storageData || { totalContainers: 0, emptyContainers: 0, sinkExcludedContainers: 0, totalStoredItems: 0, fullOrAlmostFull: 0, items: [] };
+            const items = Array.isArray(st.items) ? st.items : [];
+
+            const badge = document.getElementById('badge-storage');
+            if (badge) badge.innerText = items.length;
+            const cEl = document.getElementById('kpiStorageContainers');
+            if (cEl) cEl.innerText = (st.totalContainers || 0).toLocaleString('de-DE');
+            const eSub = document.getElementById('kpiStorageEmptySub');
+            if (eSub) eSub.innerText = `${st.emptyContainers || 0} leer · ${st.sinkExcludedContainers || 0} Schredder-Ausschuss`;
+            const tEl = document.getElementById('kpiStorageItemsTotal');
+            if (tEl) tEl.innerText = (st.totalStoredItems || 0).toLocaleString('de-DE');
+            const tySub = document.getElementById('kpiStorageTypesSub');
+            if (tySub) tySub.innerText = `${items.length} verschiedene Materialien`;
+            const fEl = document.getElementById('kpiStorageFullCount');
+            if (fEl) fEl.innerText = (st.fullOrAlmostFull || 0).toLocaleString('de-DE');
+            const sEl = document.getElementById('kpiStorageSinkExcl');
+            if (sEl) sEl.innerText = `${st.sinkExcludedContainers || 0} ausgeblendet`;
+
+            const tbody = document.getElementById('storageTable');
+            if (!tbody) return;
+            const q = (document.getElementById('searchStorage')?.value || '').trim().toLowerCase();
+            const fStat = document.getElementById('filterStorageStatus')?.value || '';
+
+            const filtered = items.filter(it => {
+                if (q && !String(it.item || '').toLowerCase().includes(q)) return false;
+                if (fStat === 'full' && !(it.status === 'full' || it.status === 'almost_full')) return false;
+                if (fStat === 'filling' && it.status !== 'filling') return false;
+                if (fStat === 'draining' && it.status !== 'draining') return false;
+                if (fStat === 'idle' && it.status !== 'idle') return false;
+                return true;
+            });
+
+            if (!filtered.length) {
+                tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:20px;">Keine passenden Lagercontainer gefunden.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(it => {
+                const pct = Math.min(100, Math.max(0, Number(it.fillPct) || 0));
+                const barColor = pct >= 99 ? 'var(--neon-green)' : (pct >= 80 ? 'var(--neon-yellow)' : 'var(--neon-cyan)');
+                const cParts = [];
+                if (it.mk1 > 0) cParts.push(`${it.mk1}× Mk.1`);
+                if (it.mk2 > 0) cParts.push(`${it.mk2}× Mk.2`);
+                const cLabel = cParts.length ? cParts.join(' + ') : 'Lager';
+
+                const rate = Number(it.netRate) || 0;
+                const rateHtml = rate > 0.05
+                    ? `<span style="color:var(--neon-green); font-weight:700;">+${rate.toLocaleString('de-DE')} / min</span>`
+                    : (rate < -0.05
+                        ? `<span style="color:var(--neon-red); font-weight:700;">${rate.toLocaleString('de-DE')} / min</span>`
+                        : `<span style="color:var(--text-muted);">0 / min</span>`);
+
+                let etaHtml = `<span style="color:var(--text-muted);">⏸ Kein Zulauf</span>`;
+                if (it.status === 'full') {
+                    etaHtml = `<span style="color:var(--neon-green); font-weight:700;">✅ VOLL (100%)</span>`;
+                } else if (typeof it.minutesToFull === 'number' && it.minutesToFull > 0) {
+                    etaHtml = `<span style="color:var(--neon-cyan); font-weight:700;">⏳ Voll in ~${formatDurationMins(it.minutesToFull)}</span>`;
+                } else if (typeof it.minutesToEmpty === 'number' && it.minutesToEmpty > 0) {
+                    etaHtml = `<span style="color:var(--neon-red); font-weight:700;">⚠ Leer in ~${formatDurationMins(it.minutesToEmpty)}</span>`;
+                } else if (pct >= 90) {
+                    etaHtml = `<span style="color:var(--neon-yellow); font-weight:700;">📦 Fast voll (${pct}%)</span>`;
+                }
+
+                return `<tr>
+                    <td><strong>${escapeHtml(it.item)}</strong></td>
+                    <td><span class="badge-loc">${escapeHtml(cLabel)}</span></td>
+                    <td>
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <span style="min-width:125px;"><strong>${(it.stored || 0).toLocaleString('de-DE')}</strong> / ${(it.maxCapacity || 0).toLocaleString('de-DE')}</span>
+                            <div class="power-usage-bar" style="flex:1; min-width:80px; margin:0;"><div class="power-usage-fill" style="width:${pct}%; background:${barColor};"></div></div>
+                            <span style="font-size:0.75rem; color:var(--text-muted); min-width:40px; text-align:right;">${pct}%</span>
+                        </div>
+                    </td>
+                    <td>${rateHtml}</td>
+                    <td>${etaHtml}</td>
+                </tr>`;
+            }).join('');
         }
 
         function formatSurplusBadge(surplus) {
@@ -5085,6 +5250,7 @@
             productions = liveData.productions;
             if (liveData.power) { powerData = liveData.power; renderPowerKpi(); }
             if (liveData.sink) { sinkData = liveData.sink; renderSinkKpi(); }
+            if (liveData.storage) { storageData = liveData.storage; renderStorageView(); }
             if (liveData.alerts) { alertsData = liveData.alerts; renderAlerts(); }
             if (liveData.logistics) { logisticsData = liveData.logistics; }
             if (Array.isArray(liveData.stations)) { stationsData = liveData.stations; }

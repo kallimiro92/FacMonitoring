@@ -578,6 +578,93 @@ ITEM_LABELS = {
     "Desc_Diamond_C": "Diamanten",
     "Desc_FicsiteIngot_C": "Ficsite-Barren",
     "Desc_FicsiteMesh_C": "Ficsite-Trigon",
+    "Desc_GenericBiomass_C": "Biomasse",
+    "Desc_Biofuel_C": "Fester Biotreibstoff",
+    "Desc_Leaves_C": "Blätter",
+    "Desc_Wood_C": "Holz",
+    "Desc_Mycelia_C": "Myzel",
+    "Desc_CompactedCoal_C": "Verdichtete Kohle",
+    "Desc_Gunpowder_C": "Schwarzpulver",
+    "Desc_CoolingSystem_C": "Kühlsystem",
+    "Desc_MotorLightweight_C": "Turbomotor",
+    "Desc_AluminumPlateReinforced_C": "Kühlkörper",
+    "Desc_ElectromagneticControlRod_C": "Elektromagn. Steuerstab",
+    "Desc_NuclearFuelRod_C": "Uran-Brennstab",
+    "Desc_PlutoniumFuelRod_C": "Plutonium-Brennstab",
+    "Desc_SAMIngot_C": "Reanimiertes SAM",
+    "Desc_SAMFluctuator_C": "SAM-Fluktuator",
+}
+
+# Exakte Stack-Größen pro Item in Satisfactory 1.0/1.1 (Default = 100)
+ITEM_STACK_SIZES = {
+    "Desc_Cement_C": 500,
+    "Desc_Wire_C": 500,
+    "Desc_HighSpeedWire_C": 500,
+    "Desc_IronScrew_C": 500,
+    "Desc_Leaves_C": 500,
+    "Desc_AluminumScrap_C": 500,
+    "Desc_IronPlate_C": 200,
+    "Desc_IronRod_C": 200,
+    "Desc_CopperSheet_C": 200,
+    "Desc_Cable_C": 200,
+    "Desc_SteelPlate_C": 200,
+    "Desc_SteelPipe_C": 200,
+    "Desc_Plastic_C": 200,
+    "Desc_Rubber_C": 200,
+    "Desc_Silica_C": 200,
+    "Desc_QuartzCrystal_C": 200,
+    "Desc_GenericBiomass_C": 200,
+    "Desc_Biofuel_C": 200,
+    "Desc_Wood_C": 200,
+    "Desc_Mycelia_C": 200,
+    "Desc_PolymerResin_C": 200,
+    "Desc_PetroleumCoke_C": 200,
+    "Desc_AluminumPlate_C": 200,
+    "Desc_AluminumCasing_C": 200,
+    "Desc_CircuitBoard_C": 200,
+    "Desc_TimeCrystal_C": 200,
+    "Desc_Diamond_C": 200,
+    "Desc_FicsiteMesh_C": 200,
+    "Desc_Battery_C": 200,
+    "Desc_OreIron_C": 100,
+    "Desc_OreCopper_C": 100,
+    "Desc_OreGold_C": 100,
+    "Desc_OreBauxite_C": 100,
+    "Desc_OreUranium_C": 100,
+    "Desc_Stone_C": 100,
+    "Desc_Coal_C": 100,
+    "Desc_CompactedCoal_C": 100,
+    "Desc_Sulfur_C": 100,
+    "Desc_RawQuartz_C": 100,
+    "Desc_SAM_C": 100,
+    "Desc_IronIngot_C": 100,
+    "Desc_CopperIngot_C": 100,
+    "Desc_SteelIngot_C": 100,
+    "Desc_GoldIngot_C": 100,
+    "Desc_AluminumIngot_C": 100,
+    "Desc_FicsiteIngot_C": 100,
+    "Desc_SAMIngot_C": 100,
+    "Desc_IronPlateReinforced_C": 100,
+    "Desc_SteelPlateReinforced_C": 100,
+    "Desc_Rotor_C": 100,
+    "Desc_Stator_C": 100,
+    "Desc_CircuitBoardHighSpeed_C": 100,
+    "Desc_HighSpeedConnector_C": 100,
+    "Desc_CrystalOscillator_C": 100,
+    "Desc_AluminumPlateReinforced_C": 100,
+    "Desc_CoolingSystem_C": 100,
+    "Desc_ElectromagneticControlRod_C": 100,
+    "Desc_SAMFluctuator_C": 100,
+    "Desc_ModularFrame_C": 50,
+    "Desc_ModularFrameHeavy_C": 50,
+    "Desc_ModularFrameFused_C": 50,
+    "Desc_Motor_C": 50,
+    "Desc_MotorLightweight_C": 50,
+    "Desc_Computer_C": 50,
+    "Desc_ComputerSuper_C": 50,
+    "Desc_RadioControlUnit_C": 50,
+    "Desc_NuclearFuelRod_C": 50,
+    "Desc_PlutoniumFuelRod_C": 50,
 }
 
 ORE_CLASS_TO_NODE_KEY = {
@@ -2629,6 +2716,143 @@ def parse_savegame(file_path: Path, previous_state: dict):
         "nextCouponRemaining": sink_next_rem,
     }
 
+    # 5c. Lagercontainer & Vorrat (inkl. Füllstand, Netto-Zulauf & Restzeit bis voll, ohne Schredder-Ausschuss)
+    # Prüfen, welche Lagercontainer direkt an einen AWESOME-Schredder (Build_ResourceSink_C) angeschlossen sind:
+    sink_connected_containers = set()
+    if sink_count > 0 and storage_container_count > 0:
+        # Wenn ein Förderband-Block sowohl einen StorageContainer-Output als auch Build_ResourceSink_C referenziert
+        for sm_belt in re.finditer(rb"Build_ResourceSink_C_[0-9]+\.[A-Za-z0-9_]+", raw[body_start:]):
+            p_abs = body_start + sm_belt.start()
+            belt_ctx = raw[max(body_start, p_abs - 400) : min(raw_len, p_abs + 400)]
+            for sc_m in re.finditer(rb"(Build_StorageContainerMk[12]_C_[0-9]+)\.Output", belt_ctx):
+                sink_connected_containers.add(sc_m.group(1).decode("ascii", "ignore"))
+
+    # Netto-Überschuss (prod - cons) pro Basis-Item aus productions berechnen
+    net_surplus_by_item = defaultdict(float)
+    for pr in productions:
+        b_name = base_item_name(pr.get("item", ""))
+        if b_name:
+            net_surplus_by_item[b_name] += float(pr.get("surplus", 0.0))
+
+    # Alle StorageContainer-Inventare (24 Slots = Mk.1, 48 Slots = Mk.2) auslesen (UE5.2 + UE5.3 kompatibel)
+    arb_slot_pat = re.compile(
+        rb"mArbitrarySlotSizes\x00\x0e\x00\x00\x00ArrayProperty\x00(?:\x01\x00\x00\x00\x0c\x00\x00\x00IntProperty\x00\x00\x00\x00\x00.{4}\x00|.{8}.{4}IntProperty\x00\x00)(.{4})",
+        re.DOTALL,
+    )
+    inv_item_pat = re.compile(
+        rb"(Desc_[A-Za-z0-9_]+_C)\x00.{0,120}?NumItems\x00\x0c\x00\x00\x00IntProperty\x00.{9}(.{4})",
+        re.DOTALL,
+    )
+
+    # Liste aller StorageContainer-Instanzen in Reihenfolge ihres Auftretens im Save
+    container_inst_order = []
+    for cm_hdr in re.finditer(rb"PersistentLevel\.(Build_StorageContainerMk[12]_C_[0-9]+)\.StorageInventory\x00", raw[:max(1, body_start)]):
+        cname = cm_hdr.group(1).decode("ascii", "ignore")
+        if cname not in container_inst_order:
+            container_inst_order.append(cname)
+
+    storage_by_item = {}  # item_label -> {stored, maxCap, mk1, mk2, cls}
+    empty_containers = 0
+    sink_excluded_containers = 0
+    active_containers_counted = 0
+    c_idx = 0
+
+    for am in arb_slot_pat.finditer(raw, body_start):
+        slots = struct.unpack("<i", am.group(1))[0]
+        if slots not in (24, 48):
+            continue
+        c_inst = container_inst_order[c_idx] if c_idx < len(container_inst_order) else ""
+        c_idx += 1
+        if c_inst and c_inst in sink_connected_containers:
+            sink_excluded_containers += 1
+            continue
+
+        istart = raw.rfind(b"mInventoryStacks\x00", max(body_start, am.start() - 48000), am.start())
+        if istart == -1:
+            continue
+        iblk = raw[istart : am.start()]
+        c_items = Counter()
+        for ic_b, nb in inv_item_pat.findall(iblk):
+            ic = ic_b.decode("ascii", "ignore")
+            qty = struct.unpack("<i", nb)[0]
+            if 0 < qty <= 50000:
+                c_items[ic] += qty
+
+        active_containers_counted += 1
+        if not c_items:
+            empty_containers += 1
+            continue
+
+        # Hauptmaterial des Containers (meist 1 Item-Typ pro Container)
+        for ic, qty in c_items.items():
+            lbl = ITEM_LABELS.get(ic, ic.replace("Desc_", "").replace("_C", ""))
+            stack_sz = ITEM_STACK_SIZES.get(ic, 100)
+            entry = storage_by_item.setdefault(lbl, {"item": lbl, "cls": ic, "stored": 0, "maxCapacity": 0, "mk1": 0, "mk2": 0, "stackSize": stack_sz})
+            entry["stored"] += qty
+        # Kapazität dem Hauptmaterial des Containers zuordnen
+        main_ic = c_items.most_common(1)[0][0]
+        main_lbl = ITEM_LABELS.get(main_ic, main_ic.replace("Desc_", "").replace("_C", ""))
+        main_stack = ITEM_STACK_SIZES.get(main_ic, 100)
+        storage_by_item[main_lbl]["maxCapacity"] += slots * main_stack
+        if slots == 48:
+            storage_by_item[main_lbl]["mk2"] += 1
+        else:
+            storage_by_item[main_lbl]["mk1"] += 1
+
+    storage_items_list = []
+    full_count = 0
+    total_stored_items = 0
+    for lbl, e in storage_by_item.items():
+        stored = e["stored"]
+        max_cap = max(stored, e["maxCapacity"]) if e["maxCapacity"] > 0 else max(stored, 24 * e["stackSize"])
+        fill_pct = round((stored / max_cap) * 100.0, 1) if max_cap > 0 else 0.0
+        b_name = base_item_name(lbl)
+        net_rate = round(net_surplus_by_item.get(b_name, net_surplus_by_item.get(lbl, 0.0)), 1)
+        remaining = max(0, max_cap - stored)
+        min_to_full = None
+        min_to_empty = None
+        if fill_pct >= 99.5 or remaining == 0:
+            status = "full"
+            min_to_full = 0
+            full_count += 1
+        elif net_rate > 0.05:
+            min_to_full = round(remaining / net_rate)
+            status = "almost_full" if fill_pct >= 85.0 else "filling"
+            if fill_pct >= 90.0:
+                full_count += 1
+        elif net_rate < -0.05:
+            min_to_empty = round(stored / abs(net_rate))
+            status = "draining"
+        else:
+            status = "almost_full" if fill_pct >= 90.0 else "idle"
+            if fill_pct >= 90.0:
+                full_count += 1
+
+        total_stored_items += stored
+        storage_items_list.append({
+            "item": lbl,
+            "stored": stored,
+            "maxCapacity": max_cap,
+            "fillPct": fill_pct,
+            "mk1": e["mk1"],
+            "mk2": e["mk2"],
+            "stackSize": e["stackSize"],
+            "netRate": net_rate,
+            "minutesToFull": min_to_full,
+            "minutesToEmpty": min_to_empty,
+            "status": status,
+        })
+
+    storage_items_list.sort(key=lambda x: (-x["fillPct"], -x["stored"], x["item"]))
+    storage_data = {
+        "totalContainers": active_containers_counted,
+        "emptyContainers": empty_containers,
+        "sinkExcludedContainers": sink_excluded_containers,
+        "totalStoredItems": total_stored_items,
+        "fullOrAlmostFull": full_count,
+        "items": storage_items_list,
+    }
+
     # 6. Persistenter Bau-Verlauf
     now_str = datetime.now().strftime("%H:%M:%S")
     changelog = list(previous_state.get("changelog", []))
@@ -2737,6 +2961,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
         },
         "power": power_data,
         "sink": sink_data,
+        "storage": storage_data,
         "productions": productions,
         "alerts": alerts,
         "nodes": nodes_list,
