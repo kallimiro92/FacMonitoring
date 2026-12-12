@@ -4099,28 +4099,55 @@
             }
             ctx.stroke();
 
-            // 4. Fundamente (8m x 8m Bodenplatten als Fabrik-Grundriss)
+            // 4. Fundamente (8m x 8m Beton-Bodenplatten mit EXAKTER Ausrichtung/Rotation!)
             if (mapState.showFoundations && Array.isArray(mapFoundationsData) && mapFoundationsData.length) {
-                const fSize = Math.max(2, 8 * mapState.scale);
-                ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
-                ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
-                ctx.lineWidth = 0.7;
+                const fSize = Math.max(2.5, 8 * mapState.scale);
+                ctx.fillStyle = 'rgba(203, 213, 225, 0.34)';
+                ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+                ctx.lineWidth = Math.max(0.6, Math.min(1.4, fSize * 0.08));
                 for (let i = 0; i < mapFoundationsData.length; i++) {
-                    const fx = toSX(mapFoundationsData[i][0]);
-                    const fy = toSY(mapFoundationsData[i][1]);
-                    if (fx < -fSize || fx > w + fSize || fy < -fSize || fy > h + fSize) continue;
-                    ctx.fillRect(fx - fSize / 2, fy - fSize / 2, fSize, fSize);
-                    if (fSize >= 6) ctx.strokeRect(fx - fSize / 2, fy - fSize / 2, fSize, fSize);
+                    const fd = mapFoundationsData[i];
+                    const fx = toSX(fd[0]);
+                    const fy = toSY(fd[1]);
+                    if (fx < -fSize * 2 || fx > w + fSize * 2 || fy < -fSize * 2 || fy > h + fSize * 2) continue;
+                    const yawDeg = fd.length >= 3 ? Number(fd[2]) || 0 : 0;
+                    ctx.save();
+                    ctx.translate(fx, fy);
+                    if (yawDeg !== 0) ctx.rotate((yawDeg * Math.PI) / 180);
+                    ctx.fillRect(-fSize / 2, -fSize / 2, fSize, fSize);
+                    if (fSize >= 5) ctx.strokeRect(-fSize / 2, -fSize / 2, fSize, fSize);
+                    ctx.restore();
                 }
             }
 
-            // 5. Stromleitungen (gelbe Verbindungslinien zwischen Masten, Generatoren & Maschinen)
+            // 5a. Zugstrecken (leuchtend orange/weiße Schienen-Routen)
+            if (Array.isArray(mapLinesData) && mapLinesData.length) {
+                ctx.save();
+                ctx.strokeStyle = 'rgba(255, 140, 36, 0.92)';
+                ctx.lineWidth = Math.max(2.2, Math.min(5.5, mapState.scale * 2.2));
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                for (let i = 0; i < mapLinesData.length; i++) {
+                    const ln = mapLinesData[i];
+                    if (ln[4] !== 'r') continue;
+                    const x1 = toSX(ln[0]), y1 = toSY(ln[1]);
+                    const x2 = toSX(ln[2]), y2 = toSY(ln[3]);
+                    if ((x1 < -30 && x2 < -30) || (x1 > w + 30 && x2 > w + 30) || (y1 < -30 && y2 < -30) || (y1 > h + 30 && y2 > h + 30)) continue;
+                    ctx.moveTo(x1, y1);
+                    ctx.lineTo(x2, y2);
+                }
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // 5b. Stromleitungen (gelbe Verbindungslinien zwischen Masten, Generatoren & Maschinen)
             if (mapState.showPowerLines && Array.isArray(mapLinesData) && mapLinesData.length) {
-                ctx.strokeStyle = 'rgba(255, 208, 0, 0.45)';
+                ctx.strokeStyle = 'rgba(255, 208, 0, 0.55)';
                 ctx.lineWidth = Math.max(1, Math.min(2.2, mapState.scale * 0.7));
                 ctx.beginPath();
                 for (let i = 0; i < mapLinesData.length; i++) {
                     const ln = mapLinesData[i];
+                    if (ln[4] !== 'p') continue;
                     const x1 = toSX(ln[0]), y1 = toSY(ln[1]);
                     const x2 = toSX(ln[2]), y2 = toSY(ln[3]);
                     if ((x1 < -30 && x2 < -30) || (x1 > w + 30 && x2 > w + 30) || (y1 < -30 && y2 < -30) || (y1 > h + 30 && y2 > h + 30)) continue;

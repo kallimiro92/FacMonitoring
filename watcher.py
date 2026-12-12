@@ -1045,6 +1045,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
 
     gens = {}
     actor_coords = {}
+    actor_rot = {}           # inst_path -> yaw_deg
     built_prod_map = {}      # inst_path -> machine_type
     miner_map = {}           # inst_path -> "Miner Mk.1" / "Mk.2" / "Mk.3" / "Öl-Extraktor"
     cloud_depot_map = {}     # inst_path -> (x, y) or None
@@ -1082,7 +1083,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
             for base_off in (4, 0):
                 need_tf = struct.unpack_from("<i", raw, m.end() + base_off)[0]
                 if need_tf in (0, 1):
-                    x_cm, y_cm, z_cm = struct.unpack_from("<fff", raw, m.end() + base_off + 20)
+                    qx, qy, qz, qw, x_cm, y_cm, z_cm = struct.unpack_from("<fffffff", raw, m.end() + base_off + 4)
                     if (
                         math.isfinite(x_cm) and math.isfinite(y_cm) and math.isfinite(z_cm)
                         and abs(x_cm) < 1_000_000.0 and abs(y_cm) < 1_000_000.0 and abs(z_cm) < 500_000.0
@@ -1090,6 +1091,10 @@ def parse_savegame(file_path: Path, previous_state: dict):
                     ):
                         pos_xy = (x_cm / 100.0, y_cm / 100.0)
                         actor_coords[inst_path] = pos_xy
+                        if math.isfinite(qx) and math.isfinite(qy) and math.isfinite(qz) and math.isfinite(qw):
+                            yaw_d = math.degrees(math.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz)))
+                            if math.isfinite(yaw_d):
+                                actor_rot[inst_path] = round(yaw_d)
                         break
 
         if cls_b in EXTRA_POWERED_BUILDINGS:
@@ -1112,8 +1117,8 @@ def parse_savegame(file_path: Path, previous_state: dict):
         elif cls_b == b"Build_HubTerminal_C":
             if pos_xy:
                 hub_coords.append(pos_xy)
-        elif cls_b.startswith(b"Build_Foundation") and pos_xy and len(foundation_coords) < 4000:
-            foundation_coords.append((round(pos_xy[0]), round(pos_xy[1])))
+        elif cls_b.startswith(b"Build_Foundation") and pos_xy and len(foundation_coords) < 6000:
+            foundation_coords.append([round(pos_xy[0]), round(pos_xy[1]), actor_rot.get(inst_path, 0)])
         elif cls_b in (b"Build_StorageContainerMk1_C", b"Build_StorageContainerMk2_C"):
             storage_container_count += 1
             container_map[inst_path] = "Lager Mk.2" if cls_b == b"Build_StorageContainerMk2_C" else "Lager Mk.1"
@@ -2942,15 +2947,47 @@ def parse_savegame(file_path: Path, previous_state: dict):
             map_items.append({
                 "x": round(px),
                 "y": round(py),
+                "rot": actor_rot.get(p_inst, 0),
                 "cat": "prod",
                 "label": p_mtype,
                 "detail": "OK" if p_ok else ("Fehlt: " + ", ".join(p_miss[:2])),
                 "ok": p_ok,
             })
+    # Live-Positionen von Zügen, Drohnen & LKWs auf der Karte
+    for v_inst, v_xy in actor_coords.items():
+        if ":PersistentLevel.BP_Locomotive_C_" in v_inst:
+            map_items.append({"x": round(v_xy[0]), "y": round(v_xy[1]), "rot": actor_rot.get(v_inst, 0), "cat": "logistics", "label": "Lokomotive (Zug)", "detail": "Aktive Zug-Position", "ok": True})
+        elif ":PersistentLevel.BP_DroneTransport_C_" in v_inst:
+            map_items.append({"x": round(v_xy[0]), "y": round(v_xy[1]), "rot": actor_rot.get(v_inst, 0), "cat": "logistics", "label": "Drohne", "detail": "Aktive Drohnen-Position", "ok": True})
+        elif ":PersistentLevel.BP_Truck_C_" in v_inst or ":PersistentLevel.BP_Tractor_C_" in v_inst:
+            map_items.append({"x": round(v_xy[0]), "y": round(v_xy[1]), "rot": actor_rot.get(v_inst, 0), "cat": "logistics", "label": "LKW / Traktor", "detail": "Fahrzeug-Position", "ok": True})
     if len(map_items) > 4000:
         map_items = map_items[:4000]
 
-    # Stromleitungen (PowerLines) als Verbindungslinien für die Fabrik-Karte
+    # Fundamente & Rampen aus LightweightBuildableSubsystem (Satisfactory 1.0/1.1) inkl. exakter Rotation!
+    if len(foundation_coords) < 6000:
+        lw_fnd_pat = re.compile(rb"/Game/FactoryGame/Buildable/Building/Foundation/[^\x00]+?Recipe_(?:Foundation|Ramp)_[A-Za-z0-9_]+\.Recipe_[A-Za-z0-9_]+_C\x00")
+        for fm in lw_fnd_pat.finditer(raw):
+            pos_tf = fm.start() - 261
+            if pos_tf < 0 or pos_tf + 56 > raw_len:
+                continue
+            try:
+                qx, qy, qz, qw, x_cm, y_cm, z_cm = struct.unpack_from("<ddddddd", raw, pos_tf)
+                qlen = qx * qx + qy * qy + qz * qz + qw * qw
+                if (
+                    0.95 <= qlen <= 1.05
+                    and math.isfinite(x_cm) and math.isfinite(y_cm)
+                    and abs(x_cm) < 600_000.0 and abs(y_cm) < 600_000.0
+                    and (abs(x_cm) > 10.0 or abs(y_cm) > 10.0)
+                ):
+                    yaw_d = round(math.degrees(math.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))))
+                    foundation_coords.append([round(x_cm / 100.0), round(y_cm / 100.0), yaw_d])
+                    if len(foundation_coords) >= 6000:
+                        break
+            except Exception:
+                pass
+
+    # Stromleitungen (PowerLines) & Zugschienen (RailroadTracks) als Verbindungslinien für die Fabrik-Karte
     short_coords = {}
     for full_p, xy in actor_coords.items():
         sh = full_p.split(":PersistentLevel.")[-1] if ":PersistentLevel." in full_p else full_p
@@ -2966,7 +3003,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
         b = plm.group(2).decode("ascii", "ignore")
         if a == b or a not in short_coords or b not in short_coords:
             continue
-        key = (a, b) if a < b else (b, a)
+        key = ("p", a, b) if a < b else ("p", b, a)
         if key in seen_lines:
             continue
         seen_lines.add(key)
@@ -2975,6 +3012,29 @@ def parse_savegame(file_path: Path, previous_state: dict):
         if math.hypot(x2 - x1, y2 - y1) <= 250.0:
             map_lines.append([round(x1), round(y1), round(x2), round(y2), "p"])
             if len(map_lines) >= 2500:
+                break
+
+    # Zugschienen-Verbindungen (Build_RailroadTrack_C -> TrackConnection)
+    rail_pair_pat = re.compile(
+        rb"PersistentLevel\.(Build_RailroadTrack[A-Za-z0-9_]*)\.TrackConnection[0-9]*\x00.{1,140}?PersistentLevel\.(Build_RailroadTrack[A-Za-z0-9_]*)\.TrackConnection[0-9]*\x00",
+        re.DOTALL,
+    )
+    rail_cnt = 0
+    for rlm in rail_pair_pat.finditer(raw, body_start):
+        a = rlm.group(1).decode("ascii", "ignore")
+        b = rlm.group(2).decode("ascii", "ignore")
+        if a == b or a not in short_coords or b not in short_coords:
+            continue
+        key = ("r", a, b) if a < b else ("r", b, a)
+        if key in seen_lines:
+            continue
+        seen_lines.add(key)
+        x1, y1 = short_coords[a]
+        x2, y2 = short_coords[b]
+        if math.hypot(x2 - x1, y2 - y1) <= 300.0:
+            map_lines.append([round(x1), round(y1), round(x2), round(y2), "r"])
+            rail_cnt += 1
+            if rail_cnt >= 2500:
                 break
 
     # 6. Persistenter Bau-Verlauf
