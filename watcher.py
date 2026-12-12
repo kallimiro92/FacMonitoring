@@ -2966,11 +2966,14 @@ def parse_savegame(file_path: Path, previous_state: dict):
 
     # Fundamente & Rampen aus LightweightBuildableSubsystem (Satisfactory 1.0/1.1) inkl. exakter Rotation!
     if len(foundation_coords) < 6000:
+        scale_one = struct.pack("<ddd", 1.0, 1.0, 1.0)
         lw_fnd_pat = re.compile(rb"/Game/FactoryGame/Buildable/Building/Foundation/[^\x00]+?Recipe_(?:Foundation|Ramp)_[A-Za-z0-9_]+\.Recipe_[A-Za-z0-9_]+_C\x00")
         for fm in lw_fnd_pat.finditer(raw):
-            pos_tf = fm.start() - 261
-            if pos_tf < 0 or pos_tf + 56 > raw_len:
+            win_start = max(0, fm.start() - 340)
+            s_idx = raw.rfind(scale_one, win_start, fm.start())
+            if s_idx == -1 or s_idx < 56:
                 continue
+            pos_tf = s_idx - 56
             try:
                 qx, qy, qz, qw, x_cm, y_cm, z_cm = struct.unpack_from("<ddddddd", raw, pos_tf)
                 qlen = qx * qx + qy * qy + qz * qz + qw * qw
