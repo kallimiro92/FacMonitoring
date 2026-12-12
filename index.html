@@ -3839,6 +3839,14 @@
             logistics: { color: '#ff8c24', r: 6.5, label: '🚆 Logistik' },
             sink:      { color: '#ff5ca8', r: 6,   label: '🎟 Schredder' },
         };
+        const mapBgImg = new Image();
+        let mapBgReady = false;
+        mapBgImg.onload = () => {
+            mapBgReady = true;
+            if (document.getElementById('view-map')?.classList.contains('active')) renderFactoryMap();
+        };
+        mapBgImg.src = 'map_bg.jpg';
+
         const mapState = {
             cx: 0, cy: 0, scale: 0.4,
             filter: 'all',
@@ -4010,53 +4018,64 @@
             const toSX = (wx) => w / 2 + (wx - mapState.cx) * mapState.scale;
             const toSY = (wy) => h / 2 + (wy - mapState.cy) * mapState.scale;
 
-            // 1. Ozean-Hintergrund & Kontinent-Relief
+            // 1. Echte Satisfactory-Weltkarte (map_bg.jpg, exakt 7500x7500 m: X -3247..4253, Y -3750..3750)
             ctx.fillStyle = '#071320';
             ctx.fillRect(0, 0, w, h);
 
-            ctx.save();
-            ctx.beginPath();
-            SAT_CONTINENT_POLY.forEach((pt, idx) => {
-                const px = toSX(pt[0]), py = toSY(pt[1]);
-                if (idx === 0) ctx.moveTo(px, py);
-                else ctx.lineTo(px, py);
-            });
-            ctx.closePath();
-            ctx.fillStyle = '#121c29';
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
-            ctx.lineWidth = 2;
-            ctx.stroke();
-
-            // 2. Biom-Farbzonen & Beschriftungen innerhalb der Insel
-            ctx.clip();
-            SAT_BIOMES.forEach(b => {
-                const bx = toSX(b.x), by = toSY(b.y);
-                const brx = b.rx * mapState.scale, bry = b.ry * mapState.scale;
-                if (bx + brx < 0 || bx - brx > w || by + bry < 0 || by - bry > h) return;
+            if (mapBgReady) {
+                const bgX = toSX(-3247);
+                const bgY = toSY(-3750);
+                const bgW = 7500 * mapState.scale;
+                const bgH = 7500 * mapState.scale;
+                ctx.save();
+                ctx.globalAlpha = 0.88;
+                ctx.drawImage(mapBgImg, bgX, bgY, bgW, bgH);
+                ctx.restore();
+            } else {
+                // Fallback: Vektor-Kontinent & Biome falls map_bg.jpg nicht vorhanden
+                ctx.save();
                 ctx.beginPath();
-                ctx.ellipse(bx, by, Math.max(4, brx), Math.max(4, bry), 0, 0, Math.PI * 2);
-                ctx.fillStyle = b.color;
+                SAT_CONTINENT_POLY.forEach((pt, idx) => {
+                    const px = toSX(pt[0]), py = toSY(pt[1]);
+                    if (idx === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                });
+                ctx.closePath();
+                ctx.fillStyle = '#121c29';
                 ctx.fill();
-                ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-                ctx.lineWidth = 1;
+                ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+                ctx.lineWidth = 2;
                 ctx.stroke();
-            });
-            ctx.restore();
 
-            // Biom-Namen (dezent, lesbar bei Übersicht & Zoom)
-            ctx.save();
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            const bFont = Math.max(10, Math.min(15, Math.round(11 + mapState.scale * 2)));
-            ctx.font = `600 ${bFont}px "Segoe UI", sans-serif`;
-            SAT_BIOMES.forEach(b => {
-                const bx = toSX(b.x), by = toSY(b.y);
-                if (bx < -80 || bx > w + 80 || by < -30 || by > h + 30) return;
-                ctx.fillStyle = 'rgba(203, 213, 225, 0.36)';
-                ctx.fillText(b.name, bx, by);
-            });
-            ctx.restore();
+                ctx.clip();
+                SAT_BIOMES.forEach(b => {
+                    const bx = toSX(b.x), by = toSY(b.y);
+                    const brx = b.rx * mapState.scale, bry = b.ry * mapState.scale;
+                    if (bx + brx < 0 || bx - brx > w || by + bry < 0 || by - bry > h) return;
+                    ctx.beginPath();
+                    ctx.ellipse(bx, by, Math.max(4, brx), Math.max(4, bry), 0, 0, Math.PI * 2);
+                    ctx.fillStyle = b.color;
+                    ctx.fill();
+                });
+                ctx.restore();
+            }
+
+            // Biom-Namen (dezent bei Übersicht)
+            if (mapState.scale < 0.65) {
+                ctx.save();
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.font = '700 11px "Segoe UI", sans-serif';
+                SAT_BIOMES.forEach(b => {
+                    const bx = toSX(b.x), by = toSY(b.y);
+                    if (bx < -80 || bx > w + 80 || by < -30 || by > h + 30) return;
+                    ctx.fillStyle = 'rgba(10, 14, 22, 0.65)';
+                    ctx.fillText(b.name, bx + 1, by + 1);
+                    ctx.fillStyle = 'rgba(241, 245, 249, 0.72)';
+                    ctx.fillText(b.name, bx, by);
+                });
+                ctx.restore();
+            }
 
             // 3. Dynamisches Meter-Raster
             const rawStep = 90 / mapState.scale;
