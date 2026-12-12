@@ -3203,8 +3203,10 @@ class NoCacheHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         if self.path.startswith("/api/shutdown"):
-            if IS_SERVER_MODE:
-                body = json.dumps({"ok": False, "error": "Beenden über Browser ist im Server-/Docker-Modus deaktiviert."}).encode("utf-8")
+            client_ip = self.client_address[0] if self.client_address else ""
+            is_local = client_ip in ("127.0.0.1", "::1", "localhost")
+            if IS_SERVER_MODE and not is_local:
+                body = json.dumps({"ok": False, "error": "Beenden ist im Server-Modus nur lokal erlaubt."}).encode("utf-8")
                 self.send_response(403)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))

@@ -17,3 +17,4 @@ if errorlevel 1 (
     echo Bitte Python 3 installieren: https://www.python.org/downloads/
     pause
 )
+exit
