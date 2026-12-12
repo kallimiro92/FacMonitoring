@@ -1161,9 +1161,11 @@ def parse_savegame(file_path: Path, previous_state: dict):
     gen_pot_map = {}                        # g_path -> mCurrentPotential (Übertaktung)
     apa_boosted_paths = set()               # Alien Power Augmenter mit Alien Power Matrix (+30%)
     bio_active_fuel_mj = {}                 # g_path -> mCurrentFuelAmount (aktuell brennende MJ)
+    bio_fueled_paths = set()                # Biomasse-Brenner die tatsächlich Brennstoff haben!
     gen_fuel_demand = defaultdict(float)    # base_material -> Verbrauch/min durch laufende Kraftwerke
     idle_gens = 0
     cur_fuel_pat = re.compile(rb"mCurrentFuelAmount\x00\x0e\x00\x00\x00FloatProperty\x00(?:\x04\x00\x00\x00\x00\x00\x00\x00|\x00\x00\x00\x00\x04\x00\x00\x00)\x00(.{4})", re.DOTALL)
+    has_fuel_pat = re.compile(rb"mHasFuelCached\x00\x0d\x00\x00\x00BoolProperty\x00.{8}(.)", re.DOTALL)
     for m in pinfo_pat.finditer(raw, body_start):
         g_path = m.group(1).decode("ascii", errors="ignore")
         if g_path not in gens:
@@ -1217,11 +1219,18 @@ def parse_savegame(file_path: Path, previous_state: dict):
             if b"Desc_AlienPowerMatrix" in block:
                 apa_boosted_paths.add(g_path)
         elif cls_b in (b"Build_GeneratorBiomass_C", b"Build_GeneratorBiomass_Automated_C", b"Build_GeneratorIntegratedBiomass_C"):
+            has_f = False
             cfm = cur_fuel_pat.search(before)
             if cfm:
                 f_mj = struct.unpack("<f", cfm.group(1))[0]
-                if math.isfinite(f_mj) and 0.0 <= f_mj <= 2000.0:
+                if math.isfinite(f_mj) and 0.0 < f_mj <= 2000.0:
                     bio_active_fuel_mj[g_path] = f_mj
+                    has_f = True
+            hfm = has_fuel_pat.search(before)
+            if hfm and hfm.group(1) == b"\x01":
+                has_f = True
+            if has_f:
+                bio_fueled_paths.add(g_path)
 
     apa_paths = [p for p, v in gens.items() if v == b"Build_AlienPowerBuilding_C"]
     geo_paths = [p for p, v in gens.items() if v == b"Build_GeneratorGeoThermal_C"]
@@ -1238,8 +1247,10 @@ def parse_savegame(file_path: Path, previous_state: dict):
     nuke_count = len(nuke_paths)
 
     coal_mw = sum(75.0 * gen_pot_map.get(p, 1.0) for p in coal_paths)
-    bio_mw = sum(30.0 * gen_pot_map.get(p, 1.0) for p in bio_paths)
-    hub_bio_mw = sum(20.0 * gen_pot_map.get(p, 1.0) for p in hub_bio_paths)
+    bio_fueled_cnt = sum(1 for p in bio_paths if p in bio_fueled_paths)
+    hub_bio_fueled_cnt = sum(1 for p in hub_bio_paths if p in bio_fueled_paths)
+    bio_mw = sum(30.0 * gen_pot_map.get(p, 1.0) for p in bio_paths if p in bio_fueled_paths)
+    hub_bio_mw = sum(20.0 * gen_pot_map.get(p, 1.0) for p in hub_bio_paths if p in bio_fueled_paths)
     nuke_mw = sum(2500.0 * gen_pot_map.get(p, 1.0) for p in nuke_paths)
     geo_mw = geo_count * 200.0
     apa_mw = apa_count * 500.0
@@ -1261,9 +1272,21 @@ def parse_savegame(file_path: Path, previous_state: dict):
     if coal_count:
         sources.append({"label": "Kohlekraftwerk", "count": coal_count, "mw": f"{round(coal_mw):,} MW".replace(",", ".")})
     if bio_count:
-        sources.append({"label": "Biomasse-Brenner", "count": bio_count, "mw": f"{round(bio_mw):,} MW".replace(",", ".")})
+        if bio_fueled_cnt == 0:
+            bio_mw_lbl = "0 MW (leer!)"
+        elif bio_fueled_cnt < bio_count:
+            bio_mw_lbl = f"{round(bio_mw):,} MW ({bio_fueled_cnt}/{bio_count} aktiv)".replace(",", ".")
+        else:
+            bio_mw_lbl = f"{round(bio_mw):,} MW".replace(",", ".")
+        sources.append({"label": "Biomasse-Brenner", "count": bio_count, "mw": bio_mw_lbl})
     if hub_bio_count:
-        sources.append({"label": "HUB Biomasse", "count": hub_bio_count, "mw": f"{round(hub_bio_mw):,} MW".replace(",", ".")})
+        if hub_bio_fueled_cnt == 0:
+            hub_mw_lbl = "0 MW (leer!)"
+        elif hub_bio_fueled_cnt < hub_bio_count:
+            hub_mw_lbl = f"{round(hub_bio_mw):,} MW ({hub_bio_fueled_cnt}/{hub_bio_count} aktiv)".replace(",", ".")
+        else:
+            hub_mw_lbl = f"{round(hub_bio_mw):,} MW".replace(",", ".")
+        sources.append({"label": "HUB Biomasse", "count": hub_bio_count, "mw": hub_mw_lbl})
     if apa_count:
         sources.append({"label": "Alien Augmenter", "count": apa_count, "mw": f"{round(apa_mw):,} MW +{boost_pct}%".replace(",", ".")})
     if geo_count:
