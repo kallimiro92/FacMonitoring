@@ -366,6 +366,57 @@
             border-left-color: var(--neon-yellow);
             background: rgba(255, 208, 0, 0.05);
         }
+        .nav-btn.nav-has-crit {
+            border-color: rgba(255, 51, 85, 0.85) !important;
+            background: rgba(255, 51, 85, 0.14) !important;
+            color: #ff8096 !important;
+            animation: pulseWarnNav 1.8s infinite;
+        }
+        .nav-btn.nav-has-warn {
+            border-color: rgba(255, 180, 0, 0.75) !important;
+            background: rgba(255, 180, 0, 0.11) !important;
+            color: var(--neon-yellow) !important;
+        }
+        @keyframes pulseWarnNav {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(255, 51, 85, 0.35); }
+            50% { box-shadow: 0 0 10px 1px rgba(255, 51, 85, 0.55); }
+        }
+        .global-warn-banner {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 7px 12px;
+            border-radius: 6px;
+            font-size: 0.82rem;
+            font-weight: 700;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: opacity 0.15s, transform 0.12s;
+        }
+        .global-warn-banner:hover {
+            opacity: 0.94;
+            transform: translateY(-1px);
+        }
+        .global-warn-banner.show-crit {
+            display: flex;
+            background: rgba(255, 51, 85, 0.18);
+            border: 1px solid rgba(255, 51, 85, 0.75);
+            color: #ff859a;
+        }
+        .global-warn-banner.show-warn {
+            display: flex;
+            background: rgba(255, 180, 0, 0.14);
+            border: 1px solid rgba(255, 180, 0, 0.65);
+            color: var(--neon-yellow);
+        }
+        .global-warn-cta {
+            font-size: 0.74rem;
+            padding: 3px 8px;
+            border-radius: 4px;
+            background: rgba(0, 0, 0, 0.32);
+            white-space: nowrap;
+        }
         .kpi-box.alert-box {
             border-left: 4px solid var(--neon-red);
             cursor: pointer;
@@ -2013,7 +2064,7 @@
             </div>
             <div class="header-actions">
                 <span class="last-updated-pill" id="lastUpdatedText" title="Zeitpunkt der letzten Aktualisierung">🕒 Zuletzt aktualisiert: -</span>
-                <a class="btn-update-pill" id="btnUpdatePill" href="https://github.com/kallimiro92/FacMonitoring-Leitstand/releases" target="_blank" rel="noopener noreferrer">✨ Update verfügbar</a>
+                <a class="btn-update-pill" id="btnUpdatePill" href="https://github.com/kallimiro92/FacMonitoring/releases" target="_blank" rel="noopener noreferrer">✨ Update verfügbar</a>
                 <button class="btn-help-info" id="btnHelpInfo" onclick="openHelpModal()" title="Kurze Anleitung & Erklärung aller Anzeigen">❓ Info / Hilfe</button>
                 <button class="btn-lang-toggle" id="btnLangToggle" onclick="toggleLanguage()" title="Sprache wechseln (Deutsch / English)">🇩🇪 DE</button>
                 <button class="btn-saves-switch" id="btnSavesSwitch" onclick="switchView('settings'); loadSettingsSafe();" title="Älteres oder anderes Savegame zum Anschauen auswählen">💾 Savegames</button>
@@ -2025,6 +2076,11 @@
                 </div>
             </div>
         </header>
+
+        <div id="globalOverviewWarnBanner" class="global-warn-banner" onclick="switchView('overview')" title="Klicken um direkt zu Gesamt-Output zu springen">
+            <span id="globalOverviewWarnText"></span>
+            <span class="global-warn-cta">→ Gesamt-Output</span>
+        </div>
 
         <!-- Ansicht 1: Kompakte 1-Screen-Übersicht -->
         <section id="view-overview" class="view-section active">
@@ -3293,6 +3349,9 @@
                 document.getElementById('pageTitle').innerText = titles[viewName][0];
                 document.getElementById('pageSubtitle').innerText = titles[viewName][1];
             }
+            if (typeof updateOverviewWarningIndicator === 'function') {
+                updateOverviewWarningIndicator();
+            }
         }
 
         function jumpToAlert(searchTerm) {
@@ -3508,6 +3567,7 @@
                 pQuip.innerText = wTxt;
                 if (pBox) pBox.classList.toggle('power-crit', wLvl === 'crit');
             }
+            updateOverviewWarningIndicator();
 
             const container = document.getElementById('kpiPowerSources');
             container.innerHTML = '';
@@ -3570,6 +3630,32 @@
                         + (resItems > 0 ? ` | Reserve in Lagercontainern: ${resItems}× (~${fmtMins(bf.reserveMinutes)})` : '');
                 }
                 container.appendChild(bioChip);
+            }
+        }
+
+        function updateOverviewWarningIndicator() {
+            const btn = document.getElementById('btn-overview');
+            const banner = document.getElementById('globalOverviewWarnBanner');
+            const bannerTxt = document.getElementById('globalOverviewWarnText');
+            const onOverview = document.getElementById('view-overview')?.classList.contains('active');
+
+            const cap = Number(powerData.totalMW) || 0;
+            const currU = Number(powerData.currentUsageMW) || 0;
+            const maxU = Number(powerData.maxUsageMW) || 0;
+            const wLvl = powerData.warningLevel || ((cap > 0 && currU > cap) ? 'crit' : ((cap > 0 && maxU > cap) ? 'warn' : 'ok'));
+            const wTxt = powerData.warningText || '';
+
+            if (btn) {
+                btn.classList.remove('nav-has-crit', 'nav-has-warn');
+                if (!onOverview && wLvl === 'crit') btn.classList.add('nav-has-crit');
+                else if (!onOverview && wLvl === 'warn') btn.classList.add('nav-has-warn');
+            }
+            if (banner && bannerTxt) {
+                banner.classList.remove('show-crit', 'show-warn');
+                if (!onOverview && (wLvl === 'crit' || wLvl === 'warn') && wTxt) {
+                    bannerTxt.innerText = wTxt;
+                    banner.classList.add(wLvl === 'crit' ? 'show-crit' : 'show-warn');
+                }
             }
         }
 
