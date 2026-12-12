@@ -1050,6 +1050,10 @@ def parse_savegame(file_path: Path, previous_state: dict):
     cloud_depot_map = {}     # inst_path -> (x, y) or None
     extra_buildings_map = {} # inst_path -> cls_bytes
     station_coords = {}
+    hub_coords = []          # (x, y) des HUBs
+    container_map = {}       # inst_path -> "Lager Mk.1" / "Lager Mk.2"
+    drone_station_map = {}   # inst_path -> "Drohnenhafen"
+    truck_station_map = {}   # inst_path -> "LKW-Station"
     wagon_instances = []     # Liste aller BP_FreightWagon_C Instanzen in Reihenfolge
 
     storage_power_count = 0
@@ -1104,8 +1108,12 @@ def parse_savegame(file_path: Path, previous_state: dict):
             cloud_depot_map[inst_path] = pos_xy
         elif cls_b == b"Build_PowerStorageMk1_C":
             storage_power_count += 1
+        elif cls_b == b"Build_HubTerminal_C":
+            if pos_xy:
+                hub_coords.append(pos_xy)
         elif cls_b in (b"Build_StorageContainerMk1_C", b"Build_StorageContainerMk2_C"):
             storage_container_count += 1
+            container_map[inst_path] = "Lager Mk.2" if cls_b == b"Build_StorageContainerMk2_C" else "Lager Mk.1"
         elif cls_b == b"Build_TrainStation_C":
             train_station_count += 1
             if pos_xy:
@@ -1116,8 +1124,10 @@ def parse_savegame(file_path: Path, previous_state: dict):
             liquid_platform_count += 1
         elif cls_b == b"Build_DroneStation_C":
             drone_port_count += 1
+            drone_station_map[inst_path] = "Drohnenhafen"
         elif cls_b == b"Build_TruckStation_C":
             truck_station_count += 1
+            truck_station_map[inst_path] = "LKW-Station"
         elif cls_b == b"BP_Locomotive_C":
             locomotive_count += 1
         elif cls_b == b"BP_FreightWagon_C":
@@ -2879,6 +2889,64 @@ def parse_savegame(file_path: Path, previous_state: dict):
         "items": storage_items_list,
     }
 
+    # 5d. Fabrik-Karte (Koordinaten aller wichtigen Gebäude inkl. Störungs-Status)
+    map_items = []
+    for hx, hy in hub_coords:
+        map_items.append({"x": round(hx), "y": round(hy), "cat": "hub", "label": "HUB", "detail": "Start-Basis / HUB", "ok": True})
+    for g_inst, g_cls in gens.items():
+        if g_inst in actor_coords:
+            gx, gy = actor_coords[g_inst]
+            g_lbl = gen_classes.get(g_cls, ("Generator", 0))[0]
+            g_ok = True
+            if g_cls in (b"Build_GeneratorBiomass_C", b"Build_GeneratorBiomass_Automated_C", b"Build_GeneratorIntegratedBiomass_C"):
+                g_ok = g_inst in bio_fueled_paths
+            map_items.append({"x": round(gx), "y": round(gy), "cat": "power", "label": g_lbl, "detail": "Aktiv" if g_ok else "Leer / ohne Brennstoff", "ok": g_ok})
+    for m_inst, m_type in miner_map.items():
+        if m_inst in actor_coords:
+            mx, my = actor_coords[m_inst]
+            m_short = m_inst.split(":PersistentLevel.")[-1] if ":PersistentLevel." in m_inst else m_inst
+            m_ok = not (m_short in unpowered_circuit_actors)
+            map_items.append({"x": round(mx), "y": round(my), "cat": "miner", "label": m_type, "detail": "Ressourcen-Abbau", "ok": m_ok})
+    for c_inst, c_lbl in container_map.items():
+        if c_inst in actor_coords:
+            cx, cy = actor_coords[c_inst]
+            c_short = c_inst.split(":PersistentLevel.")[-1] if ":PersistentLevel." in c_inst else c_inst
+            is_sink_c = c_short in sink_connected_containers
+            map_items.append({"x": round(cx), "y": round(cy), "cat": "storage", "label": c_lbl, "detail": "Schredder-Puffer" if is_sink_c else "Lagercontainer", "ok": True})
+    for cd_inst, cd_xy in cloud_depot_map.items():
+        if cd_xy:
+            map_items.append({"x": round(cd_xy[0]), "y": round(cd_xy[1]), "cat": "storage", "label": "Cloud-Depot", "detail": "Dimensionsdepot-Uploader", "ok": True})
+    for st_inst, st_xy in station_coords.items():
+        map_items.append({"x": round(st_xy[0]), "y": round(st_xy[1]), "cat": "logistics", "label": "Bahnhof", "detail": "Zug-Station", "ok": True})
+    for d_inst, d_lbl in drone_station_map.items():
+        if d_inst in actor_coords:
+            dx, dy = actor_coords[d_inst]
+            map_items.append({"x": round(dx), "y": round(dy), "cat": "logistics", "label": d_lbl, "detail": "Drohnen-Logistik", "ok": True})
+    for t_inst, t_lbl in truck_station_map.items():
+        if t_inst in actor_coords:
+            tx, ty = actor_coords[t_inst]
+            map_items.append({"x": round(tx), "y": round(ty), "cat": "logistics", "label": t_lbl, "detail": "LKW-Logistik", "ok": True})
+    for e_inst, e_cls in extra_buildings_map.items():
+        if e_cls == b"Build_ResourceSink_C" and e_inst in actor_coords:
+            sx, sy = actor_coords[e_inst]
+            map_items.append({"x": round(sx), "y": round(sy), "cat": "sink", "label": "AWESOME-Schredder", "detail": "Coupon-Schredder", "ok": True})
+    for p_inst, p_mtype in built_prod_map.items():
+        if p_inst in actor_coords:
+            px, py = actor_coords[p_inst]
+            p_short = p_inst.split(":PersistentLevel.")[-1] if ":PersistentLevel." in p_inst else p_inst
+            p_miss = get_missing_connections(p_inst, "", p_mtype)
+            p_ok = len(p_miss) == 0
+            map_items.append({
+                "x": round(px),
+                "y": round(py),
+                "cat": "prod",
+                "label": p_mtype,
+                "detail": "OK" if p_ok else ("Fehlt: " + ", ".join(p_miss[:2])),
+                "ok": p_ok,
+            })
+    if len(map_items) > 4000:
+        map_items = map_items[:4000]
+
     # 6. Persistenter Bau-Verlauf
     now_str = datetime.now().strftime("%H:%M:%S")
     changelog = list(previous_state.get("changelog", []))
@@ -2988,6 +3056,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
         "power": power_data,
         "sink": sink_data,
         "storage": storage_data,
+        "mapItems": map_items,
         "productions": productions,
         "alerts": alerts,
         "nodes": nodes_list,

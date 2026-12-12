@@ -417,6 +417,83 @@
             background: rgba(0, 0, 0, 0.32);
             white-space: nowrap;
         }
+        .map-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            margin-bottom: 6px;
+        }
+        .map-filter-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+        }
+        .map-chip-btn {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border-color);
+            color: var(--text-muted);
+            padding: 4px 9px;
+            border-radius: 5px;
+            font-size: 0.74rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.12s;
+        }
+        .map-chip-btn:hover {
+            border-color: var(--neon-cyan);
+            color: var(--text-main);
+        }
+        .map-chip-btn.active {
+            background: rgba(0, 240, 255, 0.14);
+            border-color: var(--neon-cyan);
+            color: #fff;
+        }
+        .map-canvas-wrap {
+            position: relative;
+            flex: 1;
+            min-height: 420px;
+            background: radial-gradient(circle at center, #0d1624 0%, #070b12 100%);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            overflow: hidden;
+        }
+        #factoryMapCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            cursor: grab;
+        }
+        #factoryMapCanvas:active {
+            cursor: grabbing;
+        }
+        .map-tooltip {
+            position: absolute;
+            pointer-events: none;
+            display: none;
+            background: rgba(11, 16, 26, 0.96);
+            border: 1px solid var(--neon-cyan);
+            border-radius: 6px;
+            padding: 6px 10px;
+            font-size: 0.76rem;
+            color: var(--text-main);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+            z-index: 10;
+            max-width: 240px;
+        }
+        .map-compass {
+            position: absolute;
+            top: 10px;
+            right: 12px;
+            pointer-events: none;
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            background: rgba(10, 14, 22, 0.75);
+            border: 1px solid var(--border-color);
+            border-radius: 5px;
+            padding: 4px 8px;
+        }
         .kpi-box.alert-box {
             border-left: 4px solid var(--neon-red);
             cursor: pointer;
@@ -2025,6 +2102,10 @@
                 <span>📦 Lager &amp; Vorrat</span>
                 <span class="nav-badge" id="badge-storage">0</span>
             </button>
+            <button class="nav-btn" id="btn-map" onclick="switchView('map')">
+                <span>🗺 Fabrik-Karte</span>
+                <span class="nav-badge" id="badge-map">0</span>
+            </button>
             <button class="nav-btn" id="btn-alerts" onclick="switchView('alerts')">
                 <span>⚠ Störungsmelder</span>
                 <span class="nav-badge alert-badge" id="badge-alerts">0</span>
@@ -2442,6 +2523,36 @@
                         </thead>
                         <tbody id="storageTable"></tbody>
                     </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- Ansicht 3d: Interaktive Fabrik-Karte (Zoom, Pan, Filter & Störungen) -->
+        <section id="view-map" class="view-section">
+            <div class="panel-box grow" style="display:flex; flex-direction:column;">
+                <div class="map-toolbar">
+                    <div class="map-filter-group" id="mapFilterGroup">
+                        <button type="button" class="map-chip-btn active" data-cat="all" onclick="setMapFilter('all')">Alle</button>
+                        <button type="button" class="map-chip-btn" data-cat="hub" onclick="setMapFilter('hub')">🏠 HUB</button>
+                        <button type="button" class="map-chip-btn" data-cat="power" onclick="setMapFilter('power')">⚡ Strom</button>
+                        <button type="button" class="map-chip-btn" data-cat="prod" onclick="setMapFilter('prod')">🏭 Produktion</button>
+                        <button type="button" class="map-chip-btn" data-cat="miner" onclick="setMapFilter('miner')">⛏ Miner</button>
+                        <button type="button" class="map-chip-btn" data-cat="storage" onclick="setMapFilter('storage')">📦 Lager / Cloud</button>
+                        <button type="button" class="map-chip-btn" data-cat="logistics" onclick="setMapFilter('logistics')">🚆 Logistik</button>
+                        <button type="button" class="map-chip-btn" data-cat="sink" onclick="setMapFilter('sink')">🎟 Schredder</button>
+                        <button type="button" class="map-chip-btn" data-cat="fault" onclick="setMapFilter('fault')" style="border-color:rgba(255,51,85,0.5);">⚠ Nur Störungen</button>
+                    </div>
+                    <div class="map-filter-group">
+                        <button type="button" class="map-chip-btn" onclick="fitFactoryMap(false)">🎯 Auf Fabrik</button>
+                        <button type="button" class="map-chip-btn" onclick="fitFactoryMap(true)">🌍 Ganze Welt</button>
+                        <button type="button" class="map-chip-btn" onclick="zoomFactoryMap(1.35)">+</button>
+                        <button type="button" class="map-chip-btn" onclick="zoomFactoryMap(0.74)">−</button>
+                    </div>
+                </div>
+                <div class="map-canvas-wrap" id="factoryMapWrap">
+                    <canvas id="factoryMapCanvas"></canvas>
+                    <div class="map-compass" id="mapCompassInfo">N ↑ · Mausrad = Zoom · Ziehen = Verschieben</div>
+                    <div class="map-tooltip" id="factoryMapTooltip"></div>
                 </div>
             </div>
         </section>
@@ -3254,6 +3365,7 @@
         let liveMeta = { active_machines: 0, built_machines: 0, prod_power_mw: 0, max_power_mw: 0, storage_containers: 0 };
         let sinkData = { sinkCount: 0, coupons: 0, totalPoints: 0, totalPointsStd: 0, totalPointsDna: 0, levelStd: 0, levelDna: 0, pointsPerMin: 0, nextCouponPct: 0, nextCouponRemaining: 1000 };
         let storageData = { totalContainers: 0, emptyContainers: 0, sinkExcludedContainers: 0, totalStoredItems: 0, fullOrAlmostFull: 0, items: [] };
+        let mapItemsData = [];
         let hardDrivesData = { collected: 0, total: 118, remaining: 118, minersMk1: 0, minersMk2: 0, minersMk3: 0, oilPumps: 0, totalMiners: 0, unassignedMiners: 0 };
         let minersData = [];
         let cloudDepotsData = [];
@@ -3339,6 +3451,7 @@
                 logistics: ['Logistik (Züge, Drohnen & LKW)', 'Getrennte Übersicht für Zugnetz, Drohnen und LKW/Traktoren inkl. Strom & Durchsatz'],
                 cloud: ['Cloud / Dimensionsdepot (Mercer-Container)', 'Alle gebauten Uploader auf der Karte, sofort sehen, welches Material liefert oder leer ist'],
                 storage: ['Lager & Vorrat (Container)', 'Alle eingelagerten Materialien, Füllstände & Restzeit bis voll (ohne Schredder-Ausschuss)'],
+                map: ['Fabrik-Karte (Live-Übersicht)', 'Alle gebauten Anlagen, Generatoren, Lager, Miner & Störungen auf der Karte'],
                 alerts: ['Störungsmelder & Diagnose', 'Maschinen mit 0% Produktion, Pause, Engpass oder fehlendem Brennstoff'],
                 changelog: ['Bau-Verlauf (Autosave-Log)', 'Zusammengefasste Änderungen zwischen Autosaves ohne Fundament-/Band-Spam'],
                 planner: ['Projektplaner (Vorwärts-Rechner)', 'Rohstoff/min eingeben, Rezepte Schritt für Schritt verketten, Schnecken (250%) & Strom berechnen'],
@@ -3351,6 +3464,12 @@
             }
             if (typeof updateOverviewWarningIndicator === 'function') {
                 updateOverviewWarningIndicator();
+            }
+            if (viewName === 'map' && typeof renderFactoryMap === 'function') {
+                setTimeout(() => {
+                    if (!mapState.initialized) fitFactoryMap(false);
+                    else renderFactoryMap();
+                }, 40);
             }
         }
 
@@ -3706,6 +3825,222 @@
             }
             if (bar) bar.style.width = `${pct}%`;
             box.title = `AWESOME-Schredder: ${sinks}× gebaut | Druckbare Coupons: ${coupons} | Durchsatz: ${ppm.toLocaleString('de-DE')} Pkt./min | Gesamt: ${totalPts.toLocaleString('de-DE')} Pkt.`;
+        }
+
+        // ================= INTERAKTIVE FABRIK-KARTE (HTML5 CANVAS) =================
+        const MAP_CAT_STYLES = {
+            hub:       { color: '#00f0ff', r: 8,   label: '🏠 HUB' },
+            power:     { color: '#ffd000', r: 5.5, label: '⚡ Strom' },
+            prod:      { color: '#00ff88', r: 4.5, label: '🏭 Produktion' },
+            miner:     { color: '#c084fc', r: 5.5, label: '⛏ Miner' },
+            storage:   { color: '#38bdf8', r: 4.5, label: '📦 Lager / Cloud' },
+            logistics: { color: '#ff8c24', r: 6.5, label: '🚆 Logistik' },
+            sink:      { color: '#ff5ca8', r: 6,   label: '🎟 Schredder' },
+        };
+        const mapState = {
+            cx: 0, cy: 0, scale: 0.4,
+            filter: 'all',
+            dragging: false, dragStartX: 0, dragStartY: 0, startCx: 0, startCy: 0,
+            initialized: false, bound: false
+        };
+
+        function getFilteredMapItems() {
+            const list = Array.isArray(mapItemsData) ? mapItemsData : [];
+            if (mapState.filter === 'all') return list;
+            if (mapState.filter === 'fault') return list.filter(it => it.ok === false);
+            return list.filter(it => it.cat === mapState.filter);
+        }
+
+        function setMapFilter(cat) {
+            mapState.filter = cat;
+            document.querySelectorAll('#mapFilterGroup .map-chip-btn').forEach(b => {
+                b.classList.toggle('active', b.getAttribute('data-cat') === cat);
+            });
+            renderFactoryMap();
+        }
+
+        function fitFactoryMap(wholeWorld) {
+            const canvas = document.getElementById('factoryMapCanvas');
+            if (!canvas) return;
+            const rect = canvas.getBoundingClientRect();
+            const w = Math.max(300, rect.width || 800);
+            const h = Math.max(250, rect.height || 500);
+            const items = getFilteredMapItems();
+            if (wholeWorld || !items.length) {
+                mapState.cx = 0;
+                mapState.cy = 0;
+                mapState.scale = Math.min(w, h) / 7200;
+            } else {
+                let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+                items.forEach(it => {
+                    if (it.x < minX) minX = it.x;
+                    if (it.x > maxX) maxX = it.x;
+                    if (it.y < minY) minY = it.y;
+                    if (it.y > maxY) maxY = it.y;
+                });
+                const spanX = Math.max(120, (maxX - minX) * 1.25);
+                const spanY = Math.max(120, (maxY - minY) * 1.25);
+                mapState.cx = (minX + maxX) / 2;
+                mapState.cy = (minY + maxY) / 2;
+                mapState.scale = Math.min(w / spanX, h / spanY);
+            }
+            mapState.initialized = true;
+            renderFactoryMap();
+        }
+
+        function zoomFactoryMap(factor) {
+            mapState.scale = Math.max(0.04, Math.min(18, mapState.scale * factor));
+            renderFactoryMap();
+        }
+
+        function bindFactoryMapEvents() {
+            if (mapState.bound) return;
+            const canvas = document.getElementById('factoryMapCanvas');
+            const tip = document.getElementById('factoryMapTooltip');
+            if (!canvas) return;
+            mapState.bound = true;
+
+            canvas.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                const rect = canvas.getBoundingClientRect();
+                const mx = e.clientX - rect.left;
+                const my = e.clientY - rect.top;
+                const wxBefore = mapState.cx + (mx - rect.width / 2) / mapState.scale;
+                const wyBefore = mapState.cy + (my - rect.height / 2) / mapState.scale;
+                const factor = e.deltaY < 0 ? 1.22 : 0.82;
+                mapState.scale = Math.max(0.04, Math.min(18, mapState.scale * factor));
+                mapState.cx = wxBefore - (mx - rect.width / 2) / mapState.scale;
+                mapState.cy = wyBefore - (my - rect.height / 2) / mapState.scale;
+                renderFactoryMap();
+            }, { passive: false });
+
+            canvas.addEventListener('mousedown', (e) => {
+                mapState.dragging = true;
+                mapState.dragStartX = e.clientX;
+                mapState.dragStartY = e.clientY;
+                mapState.startCx = mapState.cx;
+                mapState.startCy = mapState.cy;
+            });
+            window.addEventListener('mouseup', () => { mapState.dragging = false; });
+
+            canvas.addEventListener('mousemove', (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const mx = e.clientX - rect.left;
+                const my = e.clientY - rect.top;
+                if (mapState.dragging) {
+                    mapState.cx = mapState.startCx - (e.clientX - mapState.dragStartX) / mapState.scale;
+                    mapState.cy = mapState.startCy - (e.clientY - mapState.dragStartY) / mapState.scale;
+                    renderFactoryMap();
+                    if (tip) tip.style.display = 'none';
+                    return;
+                }
+                if (!tip) return;
+                const items = getFilteredMapItems();
+                let best = null, bestDist = 14;
+                for (let i = 0; i < items.length; i++) {
+                    const it = items[i];
+                    const sx = rect.width / 2 + (it.x - mapState.cx) * mapState.scale;
+                    const sy = rect.height / 2 + (it.y - mapState.cy) * mapState.scale;
+                    const d = Math.hypot(sx - mx, sy - my);
+                    if (d < bestDist) { bestDist = d; best = it; }
+                }
+                if (best) {
+                    const st = MAP_CAT_STYLES[best.cat] || { label: best.cat };
+                    const statusColor = best.ok === false ? '#ff5570' : '#00ff88';
+                    tip.innerHTML = `<div style="font-weight:700; color:#fff;">${escapeHtml(best.label)}</div>`
+                        + `<div style="color:${statusColor}; font-size:0.73rem;">${escapeHtml(best.detail || '')}</div>`
+                        + `<div style="color:var(--text-muted); font-size:0.7rem; margin-top:2px;">${escapeHtml(st.label)} · X: ${best.x} m, Y: ${best.y} m</div>`;
+                    tip.style.display = 'block';
+                    tip.style.left = Math.min(rect.width - 210, mx + 14) + 'px';
+                    tip.style.top = Math.max(8, my - 12) + 'px';
+                } else {
+                    tip.style.display = 'none';
+                }
+            });
+            canvas.addEventListener('mouseleave', () => { if (tip) tip.style.display = 'none'; });
+            window.addEventListener('resize', () => {
+                if (document.getElementById('view-map')?.classList.contains('active')) renderFactoryMap();
+            });
+        }
+
+        function renderFactoryMap() {
+            bindFactoryMapEvents();
+            const badge = document.getElementById('badge-map');
+            if (badge) badge.innerText = Array.isArray(mapItemsData) ? mapItemsData.length : 0;
+
+            const canvas = document.getElementById('factoryMapCanvas');
+            if (!canvas || !document.getElementById('view-map')?.classList.contains('active')) return;
+            const rect = canvas.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            const w = Math.max(300, Math.round(rect.width));
+            const h = Math.max(250, Math.round(rect.height));
+            if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+                canvas.width = Math.round(w * dpr);
+                canvas.height = Math.round(h * dpr);
+            }
+            const ctx = canvas.getContext('2d');
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, w, h);
+
+            // Dynamisches Meter-Raster
+            const rawStep = 90 / mapState.scale;
+            const mag = Math.pow(10, Math.floor(Math.log10(Math.max(1, rawStep))));
+            const step = rawStep / mag < 2 ? mag : (rawStep / mag < 5 ? mag * 2 : mag * 5);
+            const leftW = mapState.cx - (w / 2) / mapState.scale;
+            const rightW = mapState.cx + (w / 2) / mapState.scale;
+            const topW = mapState.cy - (h / 2) / mapState.scale;
+            const botW = mapState.cy + (h / 2) / mapState.scale;
+
+            ctx.strokeStyle = 'rgba(0, 240, 255, 0.08)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let gx = Math.floor(leftW / step) * step; gx <= rightW; gx += step) {
+                const sx = w / 2 + (gx - mapState.cx) * mapState.scale;
+                ctx.moveTo(sx, 0); ctx.lineTo(sx, h);
+            }
+            for (let gy = Math.floor(topW / step) * step; gy <= botW; gy += step) {
+                const sy = h / 2 + (gy - mapState.cy) * mapState.scale;
+                ctx.moveTo(0, sy); ctx.lineTo(w, sy);
+            }
+            ctx.stroke();
+
+            // Achsen-Nullpunkt (0,0)
+            const ox = w / 2 + (0 - mapState.cx) * mapState.scale;
+            const oy = h / 2 + (0 - mapState.cy) * mapState.scale;
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+            ctx.beginPath();
+            ctx.moveTo(ox, 0); ctx.lineTo(ox, h);
+            ctx.moveTo(0, oy); ctx.lineTo(w, oy);
+            ctx.stroke();
+
+            // Alle gefilterten Gebäude zeichnen
+            const items = getFilteredMapItems();
+            for (let i = 0; i < items.length; i++) {
+                const it = items[i];
+                const sx = w / 2 + (it.x - mapState.cx) * mapState.scale;
+                const sy = h / 2 + (it.y - mapState.cy) * mapState.scale;
+                if (sx < -20 || sx > w + 20 || sy < -20 || sy > h + 20) continue;
+                const st = MAP_CAT_STYLES[it.cat] || { color: '#94a3b8', r: 4 };
+                const r = Math.max(3, Math.min(11, st.r * (0.75 + Math.min(1.1, mapState.scale * 0.4))));
+
+                ctx.beginPath();
+                ctx.arc(sx, sy, r, 0, Math.PI * 2);
+                ctx.fillStyle = it.ok === false ? '#ff3355' : st.color;
+                ctx.fill();
+
+                if (it.ok === false || it.cat === 'hub') {
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, r + 3.5, 0, Math.PI * 2);
+                    ctx.strokeStyle = it.ok === false ? 'rgba(255, 51, 85, 0.85)' : 'rgba(0, 240, 255, 0.85)';
+                    ctx.lineWidth = 1.6;
+                    ctx.stroke();
+                }
+            }
+
+            const comp = document.getElementById('mapCompassInfo');
+            if (comp) {
+                comp.innerText = `N ↑ · ${items.length} Gebäude · Raster: ${step} m · Mausrad = Zoom`;
+            }
         }
 
         function formatDurationMins(m) {
@@ -5337,6 +5672,15 @@
             if (liveData.power) { powerData = liveData.power; renderPowerKpi(); }
             if (liveData.sink) { sinkData = liveData.sink; renderSinkKpi(); }
             if (liveData.storage) { storageData = liveData.storage; renderStorageView(); }
+            if (Array.isArray(liveData.mapItems)) {
+                mapItemsData = liveData.mapItems;
+                const bMap = document.getElementById('badge-map');
+                if (bMap) bMap.innerText = mapItemsData.length;
+                if (document.getElementById('view-map')?.classList.contains('active')) {
+                    if (!mapState.initialized) fitFactoryMap(false);
+                    else renderFactoryMap();
+                }
+            }
             if (liveData.alerts) { alertsData = liveData.alerts; renderAlerts(); }
             if (liveData.logistics) { logisticsData = liveData.logistics; }
             if (Array.isArray(liveData.stations)) { stationsData = liveData.stations; }
