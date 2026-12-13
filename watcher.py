@@ -1326,7 +1326,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
                     bio_active_fuel_mj[g_path] = f_mj
                     has_f = True
             hfm = has_fuel_pat.search(before)
-            if hfm and hfm.group(1) == b"\x01":
+            if hfm and (hfm.group(1)[0] & 0x11) != 0:
                 has_f = True
             if has_f:
                 bio_fueled_paths.add(g_path)
@@ -1425,7 +1425,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
         if idx != -1:
             sw_blk = raw[max(body_start, idx - 220) : min(raw_len, idx + 520)]
             m_on = sw_on_pat.search(sw_blk)
-            is_on = bool(m_on and m_on.group(1) == b"\x01")
+            is_on = bool(m_on and (m_on.group(1)[0] & 0x11) != 0)
             sw_tag = read_str_prop_tag(sw_blk)
             m_pr = sw_prio_pat.search(sw_blk)
             if m_pr:
@@ -1484,7 +1484,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
 
     # Alle im Gebäude manuell auf Standby (mIsProductionPaused = True) geschalteten Anlagen erkennen
     paused_short_actors = set()
-    paused_bool_pat = re.compile(rb"mIsProductionPaused\x00\r\x00\x00\x00BoolProperty\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01")
+    paused_bool_pat = re.compile(rb"mIsProductionPaused\x00\r\x00\x00\x00BoolProperty\x00\x00\x00\x00\x00\x00\x00\x00\x00[\x01\x10-\x1f]")
     pinfo_short_pat = re.compile(rb"PersistentLevel\.(Build_[A-Za-z0-9_]+)\.powerInfo\x00")
     for pm in paused_bool_pat.finditer(raw):
         hits = pinfo_short_pat.findall(raw[max(0, pm.start() - 1200) : pm.start()])
@@ -1573,8 +1573,8 @@ def parse_savegame(file_path: Path, previous_state: dict):
             if math.isfinite(vb) and 1.01 <= vb <= 2.05:
                 prod_boost = vb
 
-        is_paused = ((short_actor(inst_key) in paused_short_actors) if inst_key else False) or (
-            b"mIsProductionPaused\x00\r\x00\x00\x00BoolProperty\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01" in after
+        is_paused = ((short_actor(inst_key) in paused_short_actors) if inst_key else False) or bool(
+            paused_bool_pat.search(after)
         )
         sw_off_name = switched_off_circuit_actors.get(short_actor(inst_key), "") if inst_key else ""
         is_switched_off = bool(sw_off_name)
@@ -2256,7 +2256,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
 
     # Festplatten (Drop Pods)
     drop_pod_opened = 0
-    pod_pat = re.compile(rb"mHasBeenOpened\x00\r\x00\x00\x00BoolProperty\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01")
+    pod_pat = re.compile(rb"mHasBeenOpened\x00\r\x00\x00\x00BoolProperty\x00\x00\x00\x00\x00\x00\x00\x00\x00[\x01\x10-\x1f]")
     for pm in pod_pat.finditer(raw):
         ctx = raw[max(0, pm.start() - 500) : min(raw_len, pm.end() + 200)]
         if b"DropPod" in ctx or b"mRepairItem" in ctx or b"mPowerConsumption" in ctx:
@@ -2448,13 +2448,14 @@ def parse_savegame(file_path: Path, previous_state: dict):
     trains_list = []
     seen_trains = set()
     train_name_pat = re.compile(rb"mTrainName\x00\x0d\x00\x00\x00TextProperty\x00")
+    train_autopilot_pat = re.compile(rb"mIsSelfDrivingEnabled\x00\r\x00\x00\x00BoolProperty\x00\x00\x00\x00\x00\x00\x00\x00\x00[\x01\x10-\x1f]")
 
     for tm in train_name_pat.finditer(raw):
         tname = extract_fstring_from_textprop(raw[tm.end() : tm.end() + 220])
         if tname and tname.lower() not in seen_trains:
             seen_trains.add(tname.lower())
             ctx = raw[max(0, tm.start() - 900) : min(raw_len, tm.end() + 1800)]
-            self_driving = b"mIsSelfDrivingEnabled\x00\r\x00\x00\x00BoolProperty\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01" in ctx
+            self_driving = bool(train_autopilot_pat.search(ctx))
 
             # Waggons & Loks dieses Zugs in Reihenfolge erfassen
             seen_w_ids = []
