@@ -1,6 +1,6 @@
 # FacMonitoring v1.0
 
-A small local live dashboard for Satisfactory 1.0 and 1.1 savegames (Windows, English and German).
+A small local live dashboard for Satisfactory 1.0 savegames (Windows, English and German).
 
 I made this for my second monitor so I can keep an eye on power, batteries, production rates, and broken machines without installing any mods. It only reads your save files in the background and never modifies them.
 
