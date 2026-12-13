@@ -343,7 +343,7 @@ class FacMonitoringInstallerApp:
 
             self.set_progress(35)
             self.log(f"[2/5] Kopiere aktuelle Programmdateien nach: {target_dir}")
-            for fname in ("index.html", "watcher.py", "facmonitoring.ico", "map_bg.jpg", "Deinstallieren.bat", "0_ZUERST_ANLEITUNG_LESEN.txt"):
+            for fname in ("index.html", "watcher.py", "facmonitoring.ico", "map_bg.jpg", "world_nodes.json", "Deinstallieren.bat", "0_ZUERST_ANLEITUNG_LESEN.txt"):
                 src = SOURCE_DIR / fname
                 dst = target_dir / fname
                 if src.exists() and src.resolve() != dst.resolve():

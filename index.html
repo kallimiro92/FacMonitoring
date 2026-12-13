@@ -2543,6 +2543,7 @@
                         <button type="button" class="map-chip-btn" data-cat="fault" onclick="setMapFilter('fault')" style="border-color:rgba(255,51,85,0.5);">⚠ Nur Störungen</button>
                     </div>
                     <div class="map-filter-group">
+                        <button type="button" class="map-chip-btn active" id="btnToggleMapOres" onclick="toggleMapOres()">💎 Erze</button>
                         <button type="button" class="map-chip-btn" onclick="fitFactoryMap(false)">🎯 Auf Fabrik</button>
                         <button type="button" class="map-chip-btn" onclick="fitFactoryMap(true)">🌍 Ganze Welt</button>
                         <button type="button" class="map-chip-btn" onclick="zoomFactoryMap(1.35)">+</button>
@@ -3368,6 +3369,15 @@
         let mapItemsData = [];
         let mapLinesData = [];
         let mapFoundationsData = [];
+        let worldNodesData = [];
+        fetch('world_nodes.json').then(r => r.ok ? r.json() : []).then(arr => {
+            if (Array.isArray(arr)) {
+                worldNodesData = arr;
+                const b = document.getElementById('btnToggleMapOres');
+                if (b) b.innerText = `💎 Erze (${arr.length})`;
+                if (document.getElementById('view-map')?.classList.contains('active')) renderFactoryMap();
+            }
+        }).catch(() => {});
         let hardDrivesData = { collected: 0, total: 118, remaining: 118, minersMk1: 0, minersMk2: 0, minersMk3: 0, oilPumps: 0, totalMiners: 0, unassignedMiners: 0 };
         let minersData = [];
         let cloudDepotsData = [];
@@ -3850,11 +3860,36 @@
         const mapState = {
             cx: 0, cy: 0, scale: 0.4,
             filter: 'all',
+            showOres: true,
             showPowerLines: true,
             showFoundations: true,
             dragging: false, dragStartX: 0, dragStartY: 0, startCx: 0, startCy: 0,
             initialized: false, bound: false
         };
+
+        const ORE_NODE_STYLES = {
+            iron:     { color: '#94a3b8', label: 'Eisenerz' },
+            copper:   { color: '#ea580c', label: 'Kupfererz' },
+            stone:    { color: '#d6c7a1', label: 'Kalkstein' },
+            coal:     { color: '#475569', label: 'Kohle' },
+            oil:      { color: '#3b0764', label: 'Rohöl' },
+            caterium: { color: '#facc15', label: 'Caterium' },
+            quartz:   { color: '#f9a8d4', label: 'Rohquarz' },
+            sulfur:   { color: '#fde047', label: 'Schwefel' },
+            bauxite:  { color: '#f87171', label: 'Bauxit' },
+            uranium:  { color: '#4ade80', label: 'Uran' },
+            sam:      { color: '#d946ef', label: 'SAM-Erz' },
+            nitrogen: { color: '#7dd3fc', label: 'Stickstoffgas' },
+            geyser:   { color: '#22d3ee', label: 'Geysir (Geothermie)' },
+        };
+        const PURITY_NAMES = { 1: 'Unrein', 2: 'Normal', 3: 'Rein' };
+
+        function toggleMapOres() {
+            mapState.showOres = !mapState.showOres;
+            const b = document.getElementById('btnToggleMapOres');
+            if (b) b.classList.toggle('active', mapState.showOres);
+            renderFactoryMap();
+        }
 
         // Topographische Vektor-Weltkarte (Satisfactory Koordinaten in Metern: X -3250..4250, Y -3750..3750)
         const SAT_CONTINENT_POLY = [
@@ -3986,6 +4021,28 @@
                     tip.style.display = 'block';
                     tip.style.left = Math.min(rect.width - 210, mx + 14) + 'px';
                     tip.style.top = Math.max(8, my - 12) + 'px';
+                } else if (mapState.showOres && Array.isArray(worldNodesData) && worldNodesData.length) {
+                    let bestOre = null, bestOreD = 12;
+                    for (let i = 0; i < worldNodesData.length; i++) {
+                        const nd = worldNodesData[i];
+                        const sx = rect.width / 2 + (nd[0] - mapState.cx) * mapState.scale;
+                        const sy = rect.height / 2 + (nd[1] - mapState.cy) * mapState.scale;
+                        const d = Math.hypot(sx - mx, sy - my);
+                        if (d < bestOreD) { bestOreD = d; bestOre = nd; }
+                    }
+                    if (bestOre) {
+                        const os = ORE_NODE_STYLES[bestOre[2]] || { color: '#cbd5e1', label: bestOre[2] };
+                        const pName = PURITY_NAMES[bestOre[3]] || 'Normal';
+                        const pCol = bestOre[3] === 3 ? '#00ff88' : (bestOre[3] === 2 ? '#ffd000' : '#f87171');
+                        tip.innerHTML = `<div style="font-weight:700; color:${os.color};">💎 ${escapeHtml(os.label)}</div>`
+                            + `<div style="color:${pCol}; font-size:0.73rem;">Reinheit: ${pName}</div>`
+                            + `<div style="color:var(--text-muted); font-size:0.7rem; margin-top:2px;">Ressourcen-Quelle · X: ${bestOre[0]} m, Y: ${bestOre[1]} m</div>`;
+                        tip.style.display = 'block';
+                        tip.style.left = Math.min(rect.width - 210, mx + 14) + 'px';
+                        tip.style.top = Math.max(8, my - 12) + 'px';
+                    } else {
+                        tip.style.display = 'none';
+                    }
                 } else {
                     tip.style.display = 'none';
                 }
@@ -4098,6 +4155,25 @@
                 ctx.moveTo(0, sy); ctx.lineTo(w, sy);
             }
             ctx.stroke();
+
+            // 3b. Alle Satisfactory Ressourcen-Quellen / Erze (world_nodes.json)
+            if (mapState.showOres && Array.isArray(worldNodesData) && worldNodesData.length) {
+                const oreR = Math.max(2.6, Math.min(6.5, 3.0 + mapState.scale * 2.5));
+                for (let i = 0; i < worldNodesData.length; i++) {
+                    const nd = worldNodesData[i];
+                    const ox = toSX(nd[0]);
+                    const oy = toSY(nd[1]);
+                    if (ox < -12 || ox > w + 12 || oy < -12 || oy > h + 12) continue;
+                    const os = ORE_NODE_STYLES[nd[2]] || { color: '#cbd5e1' };
+                    ctx.beginPath();
+                    ctx.arc(ox, oy, oreR, 0, Math.PI * 2);
+                    ctx.fillStyle = os.color;
+                    ctx.fill();
+                    ctx.lineWidth = nd[3] === 3 ? 1.6 : 1.0;
+                    ctx.strokeStyle = nd[3] === 3 ? '#00ff88' : (nd[3] === 2 ? 'rgba(255, 255, 255, 0.75)' : 'rgba(248, 113, 113, 0.85)');
+                    ctx.stroke();
+                }
+            }
 
             // 4. Fundamente (8m x 8m Beton-Bodenplatten mit EXAKTER Ausrichtung/Rotation!)
             if (mapState.showFoundations && Array.isArray(mapFoundationsData) && mapFoundationsData.length) {
