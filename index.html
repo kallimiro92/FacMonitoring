@@ -750,6 +750,14 @@
             border-color: rgba(0, 255, 136, 0.35);
             background: rgba(0, 255, 136, 0.06);
         }
+        .alert-mini-btn.mini-off {
+            border-color: rgba(148, 163, 184, 0.35);
+            background: rgba(148, 163, 184, 0.07);
+        }
+        .alert-mini-btn.mini-off.has-off {
+            border-color: rgba(125, 211, 252, 0.45);
+            background: rgba(56, 189, 248, 0.08);
+        }
         .alert-mini-lbl {
             font-size: 0.61rem;
             color: var(--text-muted);
@@ -768,6 +776,8 @@
         .mini-crit .alert-mini-val { color: var(--neon-red); }
         .mini-warn .alert-mini-val { color: var(--neon-yellow); }
         .mini-ok .alert-mini-val { color: var(--neon-green); }
+        .mini-off .alert-mini-val { color: #94a3b8; }
+        .mini-off.has-off .alert-mini-val { color: #7dd3fc; }
 
         .panel-box {
             background: var(--bg-panel);
@@ -1157,6 +1167,17 @@
             background: rgba(255, 208, 0, 0.14);
             color: var(--neon-yellow);
             border: 1px solid rgba(255, 208, 0, 0.4);
+            white-space: nowrap;
+        }
+
+        .badge-off {
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.68rem;
+            font-weight: bold;
+            background: rgba(148, 163, 184, 0.14);
+            color: #cbd5e1;
+            border: 1px solid rgba(125, 211, 252, 0.35);
             white-space: nowrap;
         }
 
@@ -2280,6 +2301,10 @@
                             <span class="alert-mini-lbl">⏸ Wartet auf Material</span>
                             <span class="alert-mini-val" id="miniIdleVal">0 ✓</span>
                         </button>
+                        <button type="button" class="alert-mini-btn mini-off" id="btnMiniOff" onclick="openAlertsFiltered('off', event)" title="Bewusst ausgeschaltete Fabriken, Standby-Anlagen &amp; Stromschalter anzeigen (kein Störmelder)">
+                            <span class="alert-mini-lbl">🔌 Deaktiviert (Info)</span>
+                            <span class="alert-mini-val" id="miniOffVal">0 aus</span>
+                        </button>
                     </div>
                     <div class="alert-quick-popover" id="alertQuickPopover" onclick="event.stopPropagation()">
                         <div class="aqp-header">
@@ -2632,7 +2657,7 @@
         <section id="view-alerts" class="view-section">
             <div class="panel-box grow">
                 <div class="panel-header-row">
-                    <h2>⚠ Störungsmelder &amp; Diagnose (<span id="alertsVisibleCount">0</span> Meldungen)</h2>
+                    <h2>⚠ Störungsmelder &amp; Diagnose (<span id="alertsVisibleCount">0</span> Meldungen) <span id="alertsDeactSummary" style="color:#7dd3fc; font-weight:600; font-size:0.76rem; text-transform:none; margin-left:6px;"></span></h2>
                     <div class="inline-filters">
                         <input type="text" id="searchAlerts" autocomplete="off" placeholder="Rezept, Ort, Status oder Ursache..." oninput="renderAlerts()">
                         <select id="filterAlertType" autocomplete="off" onchange="renderAlerts()">
@@ -2645,7 +2670,9 @@
                             <option value="idle">⏸ Wartet auf Material (Leerlauf)</option>
                             <option value="crit">⚠ Kritisch (Anschluss fehlt / Strom / Gen.)</option>
                             <option value="warn">⏸ Hinweis (Pausiert / Zu wenig Nachschub / Kein Rezept)</option>
+                            <option value="off">🔌 Deaktiviert / Standby (ohne Störmelder)</option>
                         </select>
+                        <button type="button" class="btn-reset-plan" onclick="openSwitchesModal()">🔌 Schalter-Liste</button>
                         <button class="btn-reset-plan" onclick="resetAlertFilter()">Filter zurücksetzen</button>
                     </div>
                 </div>
@@ -5228,6 +5255,23 @@
             const allClear = (totalActiveIssues === 0 && alertsData.length === 0);
             document.getElementById('badge-alerts').innerText = allClear ? '✓' : alertsData.length;
 
+            let deactList = (switchesData && Array.isArray(switchesData.deactivated)) ? switchesData.deactivated : [];
+            if (deactList.length === 0 && Array.isArray(productions)) {
+                deactList = productions.filter(p => (p.inactiveCount || 0) > 0).map(p => ({
+                    dept: p.dept,
+                    target: `${p.item} (${p.machine})`,
+                    count: p.inactiveLabel || `${p.inactiveCount}× aus`,
+                    affected: p.inactiveCount || 0,
+                    status: 'Deaktiviert',
+                    hint: 'Bewusst über Stromschalter oder Standby abgeschaltet (keine Störung)'
+                }));
+            }
+            const deactMachineTotal = Math.max(
+                (Number(switchesData && switchesData.standbyMachines) || 0) + (Number(switchesData && switchesData.switchedOffMachines) || 0),
+                deactList.reduce((s, d) => s + (Number(d.affected) || 0), 0)
+            );
+            const offSwitchCount = Number(switchesData && switchesData.offCount) || 0;
+
             const alertBox = document.getElementById('kpiAlertBox');
             const alertLbl = document.getElementById('kpiAlertLabel');
             const alertTot = document.getElementById('kpiAlertTotal');
@@ -5242,7 +5286,11 @@
                 }
                 if (alertSub) {
                     alertSub.style.color = 'var(--neon-green)';
-                    alertSub.innerText = L_ok.kpi.okSub;
+                    let okSubTxt = L_ok.kpi.okSub;
+                    if (deactMachineTotal > 0 || offSwitchCount > 0) {
+                        okSubTxt += ` · 🔌 ${deactMachineTotal > 0 ? deactMachineTotal + ' Anlage(n) bewusst deaktiviert' : offSwitchCount + ' Schalter auf AUS'}`;
+                    }
+                    alertSub.innerText = okSubTxt;
                 }
             } else {
                 if (alertBox) alertBox.classList.remove('alert-box-ok');
@@ -5295,12 +5343,32 @@
                 valIdle.innerText = idleSum > 0 ? `${idleSum} Anlagen` : '0 ✓';
             }
 
+            const btnOff = document.getElementById('btnMiniOff');
+            const valOff = document.getElementById('miniOffVal');
+            if (btnOff && valOff) {
+                const hasOffInfo = (deactMachineTotal > 0 || offSwitchCount > 0 || deactList.length > 0);
+                btnOff.className = 'alert-mini-btn mini-off' + (hasOffInfo ? ' has-off' : '');
+                if (deactMachineTotal > 0) valOff.innerText = `${deactMachineTotal} Anlagen`;
+                else if (offSwitchCount > 0) valOff.innerText = `${offSwitchCount} Schalter`;
+                else valOff.innerText = CURRENT_LANG === 'en' ? '0 off' : '0 aus';
+            }
+
+            const deactSummaryEl = document.getElementById('alertsDeactSummary');
+            if (deactSummaryEl) {
+                if (deactMachineTotal > 0 || offSwitchCount > 0) {
+                    deactSummaryEl.innerText = `· 🔌 ${deactMachineTotal > 0 ? deactMachineTotal + ' Anlagen deaktiviert' : offSwitchCount + ' Schalter AUS'} (kein Alarm)`;
+                } else {
+                    deactSummaryEl.innerText = '';
+                }
+            }
+
             const quickList = document.getElementById('alertQuickList');
             if (quickList) {
+                let qHtml = '';
                 if (alertsData.length === 0) {
-                    quickList.innerHTML = '<div style="font-size:0.78rem; color:var(--neon-green); padding:6px; font-weight:600;">👍 ✓ FacMonitoring: Lehn dich zurück, deine Maschinen laufen fehlerfrei!</div>';
+                    qHtml = '<div style="font-size:0.78rem; color:var(--neon-green); padding:6px; font-weight:600;">👍 ✓ FacMonitoring: Lehn dich zurück, deine Maschinen laufen fehlerfrei!</div>';
                 } else {
-                    quickList.innerHTML = alertsData.map(a => `
+                    qHtml = alertsData.map(a => `
                         <div class="aqp-row ${a.severity !== 'crit' ? 'aqp-warn' : ''}">
                             <div style="min-width:0;">
                                 <div class="aqp-target">${escapeHtml(a.target)}</div>
@@ -5310,54 +5378,98 @@
                         </div>
                     `).join('');
                 }
+                if (deactList.length > 0) {
+                    qHtml += `<div style="font-size:0.68rem; color:#7dd3fc; font-weight:700; padding:6px 4px 2px; border-top:1px solid var(--border-color); margin-top:4px;">🔌 Bewusst deaktiviert (kein Störmelder)</div>`
+                        + deactList.slice(0, 8).map(d => `
+                            <div class="aqp-row" style="border-left-color:#64748b;">
+                                <div style="min-width:0;">
+                                    <div class="aqp-target" style="color:#cbd5e1;">${escapeHtml(d.target)}</div>
+                                    <div class="aqp-loc">📍 ${escapeHtml(d.dept)} · ${escapeHtml(d.status)}</div>
+                                </div>
+                                <span class="aqp-count" style="color:#7dd3fc;">${escapeHtml(d.count)}</span>
+                            </div>
+                        `).join('');
+                }
+                quickList.innerHTML = qHtml;
             }
 
             let visible = 0;
-            alertsData.forEach(a => {
-                const hintLow = String(a.hint || '').toLowerCase();
-                if (typeFilter === 'crit' && a.severity !== 'crit') return;
-                if (typeFilter === 'warn' && a.severity !== 'warn') return;
-                if (typeFilter === 'power' && !hintLow.includes('strom')) return;
-                if (typeFilter === 'belt' && !hintLow.includes('förderband') && !hintLow.includes('band/rohr')) return;
-                if (typeFilter === 'pipe' && !hintLow.includes('rohr') && !hintLow.includes('wasser') && a.category !== 'gen') return;
-                if (typeFilter === 'norecipe' && a.category !== 'norecipe') return;
-                if (typeFilter === 'low' && a.category !== 'low') return;
-                if (typeFilter === 'idle' && a.category !== 'idle') return;
-                if (q &&
-                    !a.target.toLowerCase().includes(q) &&
-                    !a.dept.toLowerCase().includes(q) &&
-                    !a.status.toLowerCase().includes(q) &&
-                    !hintLow.includes(q)) return;
+            if (typeFilter !== 'off') {
+                alertsData.forEach(a => {
+                    const hintLow = String(a.hint || '').toLowerCase();
+                    if (typeFilter === 'crit' && a.severity !== 'crit') return;
+                    if (typeFilter === 'warn' && a.severity !== 'warn') return;
+                    if (typeFilter === 'power' && !hintLow.includes('strom')) return;
+                    if (typeFilter === 'belt' && !hintLow.includes('förderband') && !hintLow.includes('band/rohr')) return;
+                    if (typeFilter === 'pipe' && !hintLow.includes('rohr') && !hintLow.includes('wasser') && a.category !== 'gen') return;
+                    if (typeFilter === 'norecipe' && a.category !== 'norecipe') return;
+                    if (typeFilter === 'low' && a.category !== 'low') return;
+                    if (typeFilter === 'idle' && a.category !== 'idle') return;
+                    if (q &&
+                        !a.target.toLowerCase().includes(q) &&
+                        !a.dept.toLowerCase().includes(q) &&
+                        !a.status.toLowerCase().includes(q) &&
+                        !hintLow.includes(q)) return;
 
-                visible++;
-                const tr = document.createElement('tr');
-                const badge = a.severity === 'crit'
-                    ? `<span class="badge-crit">⚠ ${escapeHtml(a.status)}</span>`
-                    : `<span class="badge-warn">⚡ ${escapeHtml(a.status)}</span>`;
+                    visible++;
+                    const tr = document.createElement('tr');
+                    const badge = a.severity === 'crit'
+                        ? `<span class="badge-crit">⚠ ${escapeHtml(a.status)}</span>`
+                        : `<span class="badge-warn">⚡ ${escapeHtml(a.status)}</span>`;
 
-                tr.innerHTML = `
-                    <td>${badge}</td>
-                    <td><span class="badge-loc">${escapeHtml(a.dept)}</span></td>
-                    <td><strong>${escapeHtml(a.target)}</strong></td>
-                    <td style="font-family:monospace; font-weight:bold;">${escapeHtml(a.count)}</td>
-                    <td style="color:var(--text-muted);">${escapeHtml(a.hint)}</td>
-                `;
-                tbody.appendChild(tr);
-            });
+                    tr.innerHTML = `
+                        <td>${badge}</td>
+                        <td><span class="badge-loc">${escapeHtml(a.dept)}</span></td>
+                        <td><strong>${escapeHtml(a.target)}</strong></td>
+                        <td style="font-family:monospace; font-weight:bold;">${escapeHtml(a.count)}</td>
+                        <td style="color:var(--text-muted);">${escapeHtml(a.hint)}</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            }
 
             document.getElementById('alertsVisibleCount').innerText = visible;
-            if (visible === 0) {
+            if (visible === 0 && typeFilter !== 'off') {
                 if (alertsData.length === 0 && !q && !typeFilter) {
-                    tbody.innerHTML = `<tr><td colspan="5" style="border:none;">
+                    const trOk = document.createElement('tr');
+                    trOk.innerHTML = `<td colspan="5" style="border:none;">
                         <div class="ficsit-ok-banner">
                             <div class="ficsit-ok-icons">👍 ✅</div>
                             <div class="ficsit-ok-title">FacMonitoring // EFFIZIENZ 100 % · KEINE STÖRUNGEN</div>
                             <div class="ficsit-ok-quote">„Lehn dich zurück, deine Maschinen laufen fehlerfrei!“</div>
-                            <div class="ficsit-ok-sub">Alle angeschlossenen Anlagen produzieren rund, Zeit für eine entspannte Kaffeepause.</div>
+                            <div class="ficsit-ok-sub">Alle aktiven Anlagen produzieren rund, Zeit für eine entspannte Kaffeepause.</div>
                         </div>
-                    </td></tr>`;
-                } else {
+                    </td>`;
+                    tbody.appendChild(trOk);
+                } else if (typeFilter !== '' || q) {
                     tbody.innerHTML = '<tr><td colspan="5" class="empty-state">Keine Störungen für diesen Filter gefunden.</td></tr>';
+                }
+            }
+
+            if (typeFilter === '' || typeFilter === 'off') {
+                const filteredDeact = deactList.filter(d => !q
+                    || String(d.target || '').toLowerCase().includes(q)
+                    || String(d.dept || '').toLowerCase().includes(q)
+                    || String(d.status || '').toLowerCase().includes(q)
+                    || String(d.hint || '').toLowerCase().includes(q));
+                if (filteredDeact.length > 0) {
+                    const hdrTr = document.createElement('tr');
+                    hdrTr.innerHTML = `<td colspan="5" style="background:rgba(56,189,248,0.08); color:#7dd3fc; font-weight:700; font-size:0.75rem; border-top:1px solid rgba(125,211,252,0.28); padding:8px 10px;">🔌 Bewusst deaktivierte Fabriken, Standby-Anlagen &amp; Stromschalter (${filteredDeact.length} · ohne Störmelder)</td>`;
+                    tbody.appendChild(hdrTr);
+                    filteredDeact.forEach(d => {
+                        const tr = document.createElement('tr');
+                        tr.style.opacity = '0.9';
+                        tr.innerHTML = `
+                            <td><span class="badge-off">🔌 ${escapeHtml(d.status)}</span></td>
+                            <td><span class="badge-loc">${escapeHtml(d.dept)}</span></td>
+                            <td><strong style="color:#cbd5e1;">${escapeHtml(d.target)}</strong></td>
+                            <td style="font-family:monospace; color:#94a3b8; font-weight:700;">${escapeHtml(d.count)}</td>
+                            <td style="color:var(--text-muted);">${escapeHtml(d.hint)}</td>
+                        `;
+                        tbody.appendChild(tr);
+                    });
+                } else if (typeFilter === 'off') {
+                    tbody.innerHTML = '<tr><td colspan="5" class="empty-state">Aktuell sind keine Fabriken, Anlagen oder Stromschalter deaktiviert (alles eingeschaltet).</td></tr>';
                 }
             }
         }
@@ -6680,6 +6792,7 @@
                     prod: '🏭 Gesamt-Produktion',
                     miniConn: '⚠ Anschluss fehlt', miniLow: '⏳ Nachschub',
                     miniNoRec: '📋 Kein Rezept', miniIdle: '⏸ Wartet auf Material',
+                    miniOff: '🔌 Deaktiviert (Info)',
                     okLbl: '✓ FM // ALLES GRÜN', okVal: '👍 ✓ Fehlerfrei!',
                     okSub: 'Lehn dich zurück, deine Maschinen laufen fehlerfrei!'
                 },
@@ -6689,11 +6802,10 @@
                     <div class="help-grid">
                         <div class="help-card"><strong>🏭 Ist / Max / Frei (Überschuss)</strong>
                             <b>Ist</b> zeigt, was deine Maschinen gerade wirklich produzieren. <b>Max</b> ist die volle Kapazität. <b>Frei</b> zieht den Bedarf aller laufenden Weiterverarbeitungen &amp; Kraftwerke ab, so siehst du sofort, was übrig bleibt.</div>
-                        <div class="help-card"><strong>⚠ Die 4 Störungs-Kästen</strong>
+                        <div class="help-card"><strong>⚠ Störungsmelder &amp; Deaktivierte Fabriken</strong>
                             <b>Anschluss fehlt:</b> Kabel, Hauptleitung, Förderband oder Wasser-/Ölrohr fehlt.<br>
-                            <b>Nachschub:</b> Band/Miner/Rohr zu langsam oder Rückstau.<br>
-                            <b>Kein Rezept:</b> Maschine gebaut, aber Rezept vergessen.<br>
-                            <b>Wartet auf Material:</b> Alles dran, aber noch 0% Produktion.</div>
+                            <b>Nachschub / Kein Rezept / Wartet:</b> Band zu langsam, Rezept fehlt oder Eingang leer.<br>
+                            <b>Deaktiviert (Info):</b> Per Stromschalter oder Standby abgeschaltete Fabriken (ohne Alarm).</div>
                         <div class="help-card"><strong>🚨 Öl- &amp; Blackout-Frühwarnung</strong>
                             Fällt ein Öl-Extraktor oder eine Treibstoff-Raffinerie aus (z. B. Kabel versehentlich getrennt), warnt der Stromnetz-Kasten sofort rot, noch bevor die Rohre leerlaufen!</div>
                         <div class="help-card"><strong>📡 Auto: Neuestes &amp; Read-Only</strong>
@@ -6720,6 +6832,7 @@
                     prod: '🏭 Total Production',
                     miniConn: '⚠ Missing Hookup', miniLow: '⏳ Low Supply',
                     miniNoRec: '📋 No Recipe', miniIdle: '⏸ Waiting for Mat.',
+                    miniOff: '🔌 Deactivated (Info)',
                     okLbl: '✓ FM // ALL CLEAR', okVal: '👍 ✓ All Good!',
                     okSub: 'Sit back and relax, your machines are running smoothly!'
                 },
@@ -6729,11 +6842,10 @@
                     <div class="help-grid">
                         <div class="help-card"><strong>🏭 Actual / Max / Free Surplus</strong>
                             <b>Actual</b> shows what your machines truly output right now. <b>Max</b> is full planned capacity. <b>Free</b> subtracts all running downstream &amp; power plant demand so you see true surplus.</div>
-                        <div class="help-card"><strong>⚠ The 4 Fault Boxes</strong>
+                        <div class="help-card"><strong>⚠ Fault Boxes &amp; Deactivated Plants</strong>
                             <b>Missing Hookup:</b> Power wire, main grid cut, belt or fluid pipe missing.<br>
-                            <b>Low Supply:</b> Slow belt/miner/pipe or output backed up.<br>
-                            <b>No Recipe:</b> Machine placed without selecting a recipe.<br>
-                            <b>Waiting for Mat.:</b> Fully connected, currently 0% output.</div>
+                            <b>Low Supply / No Recipe / Waiting:</b> Slow feed, missing recipe or empty input.<br>
+                            <b>Deactivated (Info):</b> Plants paused or turned off via power switch (no fault alarm).</div>
                         <div class="help-card"><strong>🚨 Oil &amp; Blackout Early Warning</strong>
                             If an Oil Extractor or Fuel Refinery loses power, the Power Grid card immediately turns red, warning you long before the pipes run dry!</div>
                         <div class="help-card"><strong>📡 Auto: Latest &amp; 100% Read-Only</strong>
@@ -6786,6 +6898,7 @@
             setMiniLbl('btnMiniLow', L.kpi.miniLow);
             setMiniLbl('btnMiniNoRec', L.kpi.miniNoRec);
             setMiniLbl('btnMiniIdle', L.kpi.miniIdle);
+            setMiniLbl('btnMiniOff', L.kpi.miniOff);
             const pLbl = document.querySelector('#kpiPowerBox .kpi-label');
             if (pLbl) pLbl.innerText = L.kpi.power;
             const prLbl = document.querySelector('.prod-box .kpi-label');

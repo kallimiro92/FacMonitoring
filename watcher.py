@@ -1482,6 +1482,17 @@ def parse_savegame(file_path: Path, previous_state: dict):
                 for cs in comp_strs:
                     unpowered_circuit_actors.add(cs)
 
+    # Alle im Gebäude manuell auf Standby (mIsProductionPaused = True) geschalteten Anlagen erkennen
+    paused_short_actors = set()
+    paused_bool_pat = re.compile(rb"mIsProductionPaused\x00\r\x00\x00\x00BoolProperty\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01")
+    pinfo_short_pat = re.compile(rb"PersistentLevel\.(Build_[A-Za-z0-9_]+)\.powerInfo\x00")
+    for pm in paused_bool_pat.finditer(raw):
+        hits = pinfo_short_pat.findall(raw[max(0, pm.start() - 1200) : pm.start()])
+        if hits:
+            sh_act = hits[-1].decode("ascii", errors="ignore")
+            if not sh_act.startswith("Build_Elevator_"):
+                paused_short_actors.add(sh_act)
+
     def get_missing_connections(inst_path: str, rec_cls: str = "", mach_type: str = "") -> list[str]:
         short = short_actor(inst_path)
         c = mach_conn.get(short)
@@ -1562,7 +1573,9 @@ def parse_savegame(file_path: Path, previous_state: dict):
             if math.isfinite(vb) and 1.01 <= vb <= 2.05:
                 prod_boost = vb
 
-        is_paused = b"mIsProductionPaused\x00\r\x00\x00\x00BoolProperty\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01" in after
+        is_paused = ((short_actor(inst_key) in paused_short_actors) if inst_key else False) or (
+            b"mIsProductionPaused\x00\r\x00\x00\x00BoolProperty\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01" in after
+        )
         sw_off_name = switched_off_circuit_actors.get(short_actor(inst_key), "") if inst_key else ""
         is_switched_off = bool(sw_off_name)
         is_inactive_intentional = is_paused or is_switched_off
@@ -1636,7 +1649,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
     loc_stats = defaultdict(lambda: {
         "total": 0, "active": 0, "zero": 0, "paused": 0, "switched_off": 0, "low": 0, "idle": 0,
         "curr_mw": 0.0, "max_mw": 0.0, "active_pot_sum": 0.0, "max_pot_sum": 0.0,
-        "inst_sample": "", "missing_reasons": Counter()
+        "inst_sample": "", "missing_reasons": Counter(), "sw_names": Counter()
     })
     paused_prod_insts = set()
 
@@ -1672,6 +1685,9 @@ def parse_savegame(file_path: Path, previous_state: dict):
         if is_switched_off:
             stats[rec]["switched_off"] += 1
             entry["switched_off"] += 1
+            sw_lbl_here = switched_off_circuit_actors.get(short_actor(inst_key), "") if inst_key else ""
+            if sw_lbl_here:
+                entry["sw_names"][sw_lbl_here] += 1
             if inst_key:
                 paused_prod_insts.add(inst_key)
         elif is_paused:
@@ -1693,6 +1709,8 @@ def parse_savegame(file_path: Path, previous_state: dict):
 
     productions = []
     alerts = []
+    deactivated_entries = []
+    used_off_switch_names = set()
     total_curr_power_mw = 0.0
     total_max_power_mw = 0.0
     total_paused = sum(d["paused"] for d in stats.values())
@@ -1722,6 +1740,28 @@ def parse_savegame(file_path: Path, previous_state: dict):
         if d["paused"] > 0:
             inactive_parts.append(f"{d['paused']}× Standby")
         inactive_lbl = ", ".join(inactive_parts)
+
+        if inactive_cnt > 0:
+            sw_hint_parts = []
+            if d["switched_off"] > 0:
+                used_off_switch_names.update(d["sw_names"].keys())
+                top_sw = ", ".join(k for k, _ in d["sw_names"].most_common(2)) if d["sw_names"] else "Stromschalter"
+                sw_hint_parts.append(f"{d['switched_off']}× über Schalter ({top_sw}) getrennt")
+            if d["paused"] > 0:
+                sw_hint_parts.append(f"{d['paused']}× im Gebäude auf Standby geschaltet")
+            deact_status = (
+                "Schalter AUS"
+                if (d["switched_off"] > 0 and d["paused"] == 0)
+                else ("Standby (Aus)" if d["switched_off"] == 0 else "Schalter AUS / Standby")
+            )
+            deactivated_entries.append({
+                "dept": loc_label,
+                "target": f"{name} ({machine})",
+                "count": f"{inactive_cnt} von {d['total']}",
+                "affected": inactive_cnt,
+                "status": deact_status,
+                "hint": " · ".join(sw_hint_parts) + " (bewusst deaktiviert, keine Störung)",
+            })
 
         if d["zero"] > 0:
             reasons_txt = ", ".join(f"{k} ({v}×)" if "fehlt" in k or "getrennt" in k else f"{k} fehlt ({v}×)" for k, v in d["missing_reasons"].most_common())
@@ -1864,14 +1904,31 @@ def parse_savegame(file_path: Path, previous_state: dict):
             # Alle Produzenten sind bereits voll ausgelastet -> Defizit auf größten Produzenten buchen
             rows[0]["used"] = round(rows[0]["used"] + rem_need, 2)
 
-    # Störungsmeldung für Maschinen OHNE Rezept (inkl. fehlender Anschlüsse)
+    # Störungsmeldung für Maschinen OHNE Rezept (inkl. fehlender Anschlüsse), sofern nicht per Schalter/Standby deaktiviert
+    paused_extra_count = 0
+    switched_off_extra_count = 0
     no_rec_groups = defaultdict(lambda: {"cnt": 0, "missing": Counter()})
+    no_rec_deact = defaultdict(lambda: {"sw": 0, "pa": 0, "sw_names": Counter()})
     for inst_path, mtype, miss in no_recipe_machines:
         loc_l = inst_to_loc.get(inst_path, "Map-weit")
+        total_max_power_mw += MACHINE_BASE_POWER_MW.get(mtype, 15.0)
+        nr_short = short_actor(inst_path)
+        nr_sw = switched_off_circuit_actors.get(nr_short, "")
+        nr_pa = (nr_short in paused_short_actors) and not bool(nr_sw)
+        if nr_sw or nr_pa:
+            paused_prod_insts.add(inst_path)
+            if nr_sw:
+                switched_off_extra_count += 1
+                no_rec_deact[(loc_l, mtype)]["sw"] += 1
+                no_rec_deact[(loc_l, mtype)]["sw_names"][nr_sw] += 1
+                used_off_switch_names.add(nr_sw)
+            else:
+                paused_extra_count += 1
+                no_rec_deact[(loc_l, mtype)]["pa"] += 1
+            continue
         no_rec_groups[(loc_l, mtype)]["cnt"] += 1
         for r_lbl in miss:
             no_rec_groups[(loc_l, mtype)]["missing"][r_lbl] += 1
-        total_max_power_mw += MACHINE_BASE_POWER_MW.get(mtype, 15.0)
     for (loc_l, mtype), info in sorted(no_rec_groups.items(), key=lambda x: -x[1]["cnt"]):
         miss_txt = ", ".join(f"{k} ({v}×)" if "fehlt" in k or "getrennt" in k else f"{k} fehlt ({v}×)" for k, v in info["missing"].most_common())
         hint_s = f"Kein Rezept eingestellt · Außerdem: {miss_txt}" if miss_txt else "Strom & Bänder dran, aber noch kein Rezept gewählt"
@@ -1884,6 +1941,22 @@ def parse_savegame(file_path: Path, previous_state: dict):
             "count": f"{info['cnt']} Anlage(n)",
             "status": "Kein Rezept gewählt",
             "hint": hint_s,
+        })
+    for (loc_l, mtype), d_nr in sorted(no_rec_deact.items(), key=lambda x: -(x[1]["sw"] + x[1]["pa"])):
+        cnt_nr = d_nr["sw"] + d_nr["pa"]
+        nr_parts = []
+        if d_nr["sw"] > 0:
+            top_sw = ", ".join(k for k, _ in d_nr["sw_names"].most_common(2)) if d_nr["sw_names"] else "Stromschalter"
+            nr_parts.append(f"{d_nr['sw']}× über Schalter ({top_sw}) getrennt")
+        if d_nr["pa"] > 0:
+            nr_parts.append(f"{d_nr['pa']}× im Gebäude auf Standby")
+        deactivated_entries.append({
+            "dept": loc_l,
+            "target": f"{mtype} (ohne Rezept)",
+            "count": f"{cnt_nr} Anlage(n)",
+            "affected": cnt_nr,
+            "status": "Schalter AUS" if d_nr["pa"] == 0 else ("Standby (Aus)" if d_nr["sw"] == 0 else "Schalter AUS / Standby"),
+            "hint": " · ".join(nr_parts) + " (bewusst deaktiviert, keine Störung)",
         })
 
     if idle_gens > 0:
@@ -1931,6 +2004,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
     resource_used = Counter()
     miners_list = []
     switched_off_miners_count = 0
+    paused_miners_count = 0
 
     res_name_tokens = [
         ("iron", "Eisenerz", b"iron"),
@@ -2011,11 +2085,14 @@ def parse_savegame(file_path: Path, previous_state: dict):
 
         short_m = short_actor(m_inst)
         mc_info = mach_conn.get(short_m)
-        miner_switched_off = short_m in switched_off_circuit_actors
+        miner_sw_name = switched_off_circuit_actors.get(short_m, "")
+        miner_switched_off = bool(miner_sw_name)
+        miner_paused = (short_m in paused_short_actors) and not miner_switched_off
+        miner_inactive = miner_switched_off or miner_paused
         miner_missing = []
         if not mc_info or not mc_info["power"]:
             miner_missing.append("Strom (Kabel fehlt)")
-        elif (short_m in unpowered_circuit_actors) and not miner_switched_off:
+        elif (short_m in unpowered_circuit_actors) and not miner_inactive:
             miner_missing.append("Strom (Hauptleitung getrennt)")
         if mtype == "Öl-Extraktor":
             if not mc_info or mc_info["pipe_any"] == 0:
@@ -2025,8 +2102,22 @@ def parse_savegame(file_path: Path, previous_state: dict):
                 miner_missing.append("Förderband-Ausgang")
 
         miner_ok = len(miner_missing) == 0
-        if miner_switched_off:
-            switched_off_miners_count += 1
+        if miner_inactive:
+            if miner_switched_off:
+                switched_off_miners_count += 1
+                used_off_switch_names.add(miner_sw_name)
+                m_hint = f"Über Schalter ({miner_sw_name}) getrennt (bewusst deaktiviert, keine Störung)"
+            else:
+                paused_miners_count += 1
+                m_hint = "Im Gebäude auf Standby geschaltet (bewusst deaktiviert, keine Störung)"
+            deactivated_entries.append({
+                "dept": loc_str,
+                "target": f"{res_name} ({mtype})",
+                "count": "1 Anlage",
+                "affected": 1,
+                "status": "Schalter AUS" if miner_switched_off else "Standby (Aus)",
+                "hint": m_hint,
+            })
         elif miner_ok:
             total_curr_power_mw += m_mw
         else:
@@ -2048,10 +2139,10 @@ def parse_savegame(file_path: Path, previous_state: dict):
             "loc": loc_str,
             "clockPct": clock_pct,
             "shards": shards,
-            "powerMW": 0.0 if miner_switched_off else (m_mw if miner_ok else 0.1),
+            "powerMW": 0.0 if miner_inactive else (m_mw if miner_ok else 0.1),
             "estimated": res_estimated,
-            "switchedOff": miner_switched_off,
-            "ok": miner_ok or miner_switched_off,
+            "switchedOff": miner_inactive,
+            "ok": miner_ok or miner_inactive,
         })
 
     # 3b. Alle weiteren strombetriebenen Gebäude (Wasser-Extraktor, Pumpen, Kraftwerke, Logistik, Schredder, Radar, Hypertube) prüfen
@@ -2059,6 +2150,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
     extra_inst_to_loc = assign_location_clusters(extra_coords, radius_m=250.0)
     extra_totals = Counter()
     extra_faults = defaultdict(lambda: {"cnt": 0, "reasons": Counter()})
+    extra_deact_groups = defaultdict(lambda: {"sw": 0, "pa": 0, "sw_names": Counter()})
 
     for e_inst, cls_b in extra_buildings_map.items():
         short_e = short_actor(e_inst)
@@ -2066,12 +2158,22 @@ def parse_savegame(file_path: Path, previous_state: dict):
         # HUB Tutorial-Biomasse-Brenner ohne angeschlossenes Kabel komplett ignorieren
         if cls_b == b"Build_GeneratorIntegratedBiomass_C" and (not ec or not ec["power"]):
             continue
-        # Über Stromschalter absichtlich ausgeschaltete Anlagen nicht als Störung melden
-        if short_e in switched_off_circuit_actors:
-            continue
         b_label, needs_pwr, is_gen, needs_in, needs_pipe = EXTRA_POWERED_BUILDINGS[cls_b]
         loc_e = extra_inst_to_loc.get(e_inst, "Map-weit")
         extra_totals[(loc_e, b_label)] += 1
+        # Über Stromschalter oder Standby absichtlich ausgeschaltete Anlagen nicht als Störung melden
+        e_sw_name = switched_off_circuit_actors.get(short_e, "") if not is_gen else ""
+        e_paused = (short_e in paused_short_actors) and not bool(e_sw_name)
+        if e_sw_name or e_paused:
+            if e_sw_name:
+                switched_off_extra_count += 1
+                extra_deact_groups[(loc_e, b_label)]["sw"] += 1
+                extra_deact_groups[(loc_e, b_label)]["sw_names"][e_sw_name] += 1
+                used_off_switch_names.add(e_sw_name)
+            else:
+                paused_extra_count += 1
+                extra_deact_groups[(loc_e, b_label)]["pa"] += 1
+            continue
 
         miss = []
         if needs_pwr:
@@ -2102,6 +2204,36 @@ def parse_savegame(file_path: Path, previous_state: dict):
             "status": "Anschluss fehlt",
             "hint": f"Nicht angeschlossen: {reasons_txt}",
         })
+
+    for (loc_e, b_label), d_ex in sorted(extra_deact_groups.items(), key=lambda x: -(x[1]["sw"] + x[1]["pa"])):
+        cnt_ex = d_ex["sw"] + d_ex["pa"]
+        tot_here = extra_totals[(loc_e, b_label)]
+        ex_parts = []
+        if d_ex["sw"] > 0:
+            top_sw = ", ".join(k for k, _ in d_ex["sw_names"].most_common(2)) if d_ex["sw_names"] else "Stromschalter"
+            ex_parts.append(f"{d_ex['sw']}× über Schalter ({top_sw}) getrennt")
+        if d_ex["pa"] > 0:
+            ex_parts.append(f"{d_ex['pa']}× im Gebäude auf Standby geschaltet")
+        deactivated_entries.append({
+            "dept": loc_e,
+            "target": b_label,
+            "count": f"{cnt_ex} von {tot_here}",
+            "affected": cnt_ex,
+            "status": "Schalter AUS" if d_ex["pa"] == 0 else ("Standby (Aus)" if d_ex["sw"] == 0 else "Schalter AUS / Standby"),
+            "hint": " · ".join(ex_parts) + " (bewusst deaktiviert, keine Störung)",
+        })
+
+    for s_off in switches_list:
+        if (not s_off["on"]) and (s_off["name"] not in used_off_switch_names):
+            sw_kind = "Prioritäts-Schalter" if s_off["isPriority"] else "Stromschalter"
+            deactivated_entries.append({
+                "dept": s_off["loc"],
+                "target": f"{s_off['name']} ({sw_kind})",
+                "count": "Schalter AUS",
+                "affected": 0,
+                "status": "Schalter AUS",
+                "hint": "Stromschalter steht auf AUS (bewusst deaktiviert, keine Störung)",
+            })
 
     resource_used["geyser"] = geo_count
     total_miners = sum(miner_counts.values())
@@ -3039,11 +3171,11 @@ def parse_savegame(file_path: Path, previous_state: dict):
         if m_inst in actor_coords:
             mx, my = actor_coords[m_inst]
             m_short = short_actor(m_inst)
-            m_sw_off = m_short in switched_off_circuit_actors
+            m_sw_off = (m_short in switched_off_circuit_actors) or (m_short in paused_short_actors)
             m_ok = m_sw_off or (m_short not in unpowered_circuit_actors)
             map_items.append({
                 "x": round(mx), "y": round(my), "cat": "miner", "label": m_type,
-                "detail": "Ausgeschaltet (Schalter)" if m_sw_off else "Ressourcen-Abbau",
+                "detail": "Ausgeschaltet (Schalter / Standby)" if m_sw_off else "Ressourcen-Abbau",
                 "ok": m_ok, "off": m_sw_off,
             })
     for c_inst, c_lbl in container_map.items():
@@ -3356,9 +3488,10 @@ def parse_savegame(file_path: Path, previous_state: dict):
             "total": len(switches_list),
             "onCount": sum(1 for s in switches_list if s["on"]),
             "offCount": sum(1 for s in switches_list if not s["on"]),
-            "standbyMachines": total_paused,
-            "switchedOffMachines": total_switched_off + switched_off_miners_count,
+            "standbyMachines": total_paused + paused_miners_count + paused_extra_count,
+            "switchedOffMachines": total_switched_off + switched_off_miners_count + switched_off_extra_count,
             "list": switches_list[:60],
+            "deactivated": deactivated_entries,
         },
         "sink": sink_data,
         "storage": storage_data,
