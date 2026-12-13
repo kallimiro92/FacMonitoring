@@ -253,6 +253,18 @@ RECIPE_DB = {
     "Recipe_SteelPipe_C": ("Stahlrohre", 20.0, "/ min", "Constructor"),
     "Recipe_QuartzCrystal_C": ("Quarzkristall", 22.5, "/ min", "Constructor"),
     "Recipe_Silica_C": ("Quarzsand", 37.5, "/ min", "Constructor"),
+    "Recipe_Biomass_Leaves_C": ("Biomasse (Blätter)", 60.0, "/ min", "Constructor"),
+    "Recipe_Biomass_Wood_C": ("Biomasse (Holz)", 300.0, "/ min", "Constructor"),
+    "Recipe_Biomass_Mycelia_C": ("Biomasse (Myzel)", 150.0, "/ min", "Constructor"),
+    "Recipe_Biomass_AlienProtein_C": ("Biomasse (Alien-Protein)", 100.0, "/ min", "Constructor"),
+    "Recipe_Biofuel_C": ("Fester Biotreibstoff", 60.0, "/ min", "Constructor"),
+    "Recipe_SolidBiofuel_C": ("Fester Biotreibstoff", 60.0, "/ min", "Constructor"),
+    "Recipe_LiquidBiofuel_C": ("Flüssig-Biotreibstoff", 40.0, "m³ / min", "Refinery"),
+    "Recipe_PackagedBiofuel_C": ("Verpackter Biotreibstoff", 40.0, "/ min", "Packager"),
+    "Recipe_Protein_Hog_C": ("Alien-Protein", 20.0, "/ min", "Constructor"),
+    "Recipe_Protein_Spitter_C": ("Alien-Protein", 20.0, "/ min", "Constructor"),
+    "Recipe_Protein_Stinger_C": ("Alien-Protein", 20.0, "/ min", "Constructor"),
+    "Recipe_Protein_Crab_C": ("Alien-Protein", 20.0, "/ min", "Constructor"),
     "Recipe_IronPlateReinforced_C": ("Verstärkte Eisenplatten", 5.0, "/ min", "Assembler"),
     "Recipe_ReinforcedIronPlate_C": ("Verstärkte Eisenplatten", 5.0, "/ min", "Assembler"),
     "Recipe_Rotor_C": ("Rotor", 4.0, "/ min", "Assembler"),
@@ -500,15 +512,38 @@ BASE_ITEM_ALIASES = {
     "Stahlschrauben": "Schrauben",
     "Biomass_ Leaves": "Biomasse",
     "Biomass_ Wood": "Biomasse",
+    "Biomass_ Mycelia": "Biomasse",
+    "Biomass_ Alien Protein": "Biomasse",
+    "Biomasse (Blätter)": "Biomasse",
+    "Biomasse (Holz)": "Biomasse",
+    "Biomasse (Myzel)": "Biomasse",
+    "Biomasse (Alien-Protein)": "Biomasse",
     "Biofuel": "Fester Biotreibstoff",
     "Schlamm-Aluminiumoxid": "Aluminiumoxidlösung",
 }
+
+HAND_FED_BIOMASS_RECIPES = {
+    "Recipe_Biomass_Leaves_C",
+    "Recipe_Biomass_Wood_C",
+    "Recipe_Biomass_Mycelia_C",
+    "Recipe_Biomass_AlienProtein_C",
+    "Recipe_Biofuel_C",
+    "Recipe_SolidBiofuel_C",
+    "Recipe_Protein_Hog_C",
+    "Recipe_Protein_Spitter_C",
+    "Recipe_Protein_Stinger_C",
+    "Recipe_Protein_Crab_C",
+}
+
+
+def short_actor(p: str) -> str:
+    return p.split(":PersistentLevel.")[-1] if ":PersistentLevel." in p else p
 
 
 def base_item_name(item_label: str) -> str:
     """Normalisiert Rezept-Varianten (z.B. 'Eisenbarren (Rein)', 'Verdünnter Treibstoff') auf das Basis-Material."""
     s = str(item_label or "").strip()
-    for suffix in (" (Rein)", " (Alt.)", " (Nass)", " (Rest)", " (Nebenprod.)", " (Recycelt)", " (Legierung)", " (Eisen-Alt.)", " (Caterium-Alt.)", " (Verschmolzen)"):
+    for suffix in (" (Rein)", " (Alt.)", " (Nass)", " (Rest)", " (Nebenprod.)", " (Recycelt)", " (Legierung)", " (Eisen-Alt.)", " (Caterium-Alt.)", " (Verschmolzen)", " (Blätter)", " (Holz)", " (Myzel)", " (Alien-Protein)"):
         if s.endswith(suffix):
             s = s[: -len(suffix)].strip()
     return BASE_ITEM_ALIASES.get(s, s)
@@ -1044,6 +1079,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
     )
 
     gens = {}
+    power_switch_map = {}    # inst_path -> cls_bytes
     actor_coords = {}
     actor_rot = {}           # inst_path -> yaw_deg
     built_prod_map = {}      # inst_path -> machine_type
@@ -1099,6 +1135,8 @@ def parse_savegame(file_path: Path, previous_state: dict):
 
         if cls_b in EXTRA_POWERED_BUILDINGS:
             extra_buildings_map[inst_path] = cls_b
+        if cls_b in (b"Build_PowerSwitch_C", b"Build_PriorityPowerSwitch_C"):
+            power_switch_map[inst_path] = cls_b
         if cls_b in gen_classes:
             gens[inst_path] = cls_b
         elif cls_b in PROD_CLASS_TO_NAME:
@@ -1165,6 +1203,46 @@ def parse_savegame(file_path: Path, previous_state: dict):
                 truck_count += 1
             elif vb == b"BP_Explorer_C":
                 explorer_count += 1
+
+    # 1a. Maschinen- & Gebäude-Anschlüsse vorab prüfen (Strom, Band/Rohr-Eingang & Ausgang)
+    conn_pat = re.compile(
+        rb"Persistent_Level:PersistentLevel\.(Build_(?:Smelter|Constructor|Assembler|Foundry|OilRefinery|Manufacturer|Blender|Packager|HadronCollider|Converter|QuantumEncoder|Miner|OilPump|WaterPump|FrackingSmasher|FrackingExtractor|PipelinePump|Generator|AlienPowerBuilding|PowerSwitch|PriorityPowerSwitch|DroneStation|TruckStation|ResourceSink|RadarTower|PipeHyperStart)[A-Za-z0-9_]+)\."
+        rb"([A-Za-z0-9_]+)\x00"
+    )
+    conn_counts = Counter()
+    for cm in conn_pat.finditer(raw):
+        cname = cm.group(2)
+        if cname in (b"InputInventory", b"OutputInventory", b"FuelInventory", b"CouponInventory", b"FGFactoryLegs", b"InventoryPotential", b"powerInfo"):
+            continue
+        conn_counts[(cm.group(1).decode("ascii", "ignore"), cname.decode("ascii", "ignore"))] += 1
+
+    mach_conn = defaultdict(lambda: {
+        "power": False,
+        "belt_in": 0,
+        "belt_out": 0,
+        "pipe_in": 0,
+        "pipe_out": 0,
+        "pipe_any": 0,
+    })
+    for (short_inst, cname), cnt in conn_counts.items():
+        if cnt > 2:
+            low = cname.lower()
+            if "power" in low:
+                mach_conn[short_inst]["power"] = True
+            elif "hyper" in low:
+                continue
+            elif "pipe" in low:
+                mach_conn[short_inst]["pipe_any"] += 1
+                if "input" in low or "in" in low:
+                    mach_conn[short_inst]["pipe_in"] += 1
+                elif "output" in low or "out" in low:
+                    mach_conn[short_inst]["pipe_out"] += 1
+            elif low.startswith("connection"):
+                mach_conn[short_inst]["pipe_any"] += 1
+            elif "input" in low or low.startswith("in"):
+                mach_conn[short_inst]["belt_in"] += 1
+            elif "output" in low or low.startswith("out"):
+                mach_conn[short_inst]["belt_out"] += 1
 
     # 1b. Stromnetz-Kapazität auslesen
     body_start = raw.find(b"mCurrentRecipe") - 1_000_000
@@ -1257,7 +1335,11 @@ def parse_savegame(file_path: Path, previous_state: dict):
     geo_paths = [p for p, v in gens.items() if v == b"Build_GeneratorGeoThermal_C"]
     coal_paths = [p for p, v in gens.items() if v == b"Build_GeneratorCoal_C"]
     bio_paths = [p for p, v in gens.items() if v in (b"Build_GeneratorBiomass_C", b"Build_GeneratorBiomass_Automated_C")]
-    hub_bio_paths = [p for p, v in gens.items() if v == b"Build_GeneratorIntegratedBiomass_C"]
+    # HUB Biomasse-Brenner nur zählen, wenn aktiv per Stromkabel angeschlossen (Tutorial-Brenner sonst ausblenden)
+    hub_bio_paths = [
+        p for p, v in gens.items()
+        if v == b"Build_GeneratorIntegratedBiomass_C" and mach_conn.get(short_actor(p), {}).get("power", False)
+    ]
     nuke_paths = [p for p, v in gens.items() if v == b"Build_GeneratorNuclear_C"]
 
     apa_count = len(apa_paths)
@@ -1315,50 +1397,61 @@ def parse_savegame(file_path: Path, previous_state: dict):
     if nuke_count:
         sources.append({"label": "Atomkraftwerk", "count": nuke_count, "mw": f"{round(nuke_mw):,} MW".replace(",", ".")})
 
-    # 2. Produktionsmaschinen: Echte Anschluss-Prüfung (Strom, Band/Rohr-Eingang, Ausgang & Rezept)
-    # Zählt pro Maschine, ob PowerConnection / Input / Output mehr als 2x vorkommen (= extern verbunden!)
-    conn_pat = re.compile(
-        rb"Persistent_Level:PersistentLevel\.(Build_(?:Smelter|Constructor|Assembler|Foundry|OilRefinery|Manufacturer|Blender|Packager|HadronCollider|Converter|QuantumEncoder|Miner|OilPump|WaterPump|FrackingSmasher|FrackingExtractor|PipelinePump|Generator|AlienPowerBuilding|DroneStation|TruckStation|ResourceSink|RadarTower|PipeHyperStart)[A-Za-z0-9_]+)\."
-        rb"([A-Za-z0-9_]+)\x00"
-    )
-    conn_counts = Counter()
-    for cm in conn_pat.finditer(raw):
-        cname = cm.group(2)
-        if cname in (b"InputInventory", b"OutputInventory", b"FuelInventory", b"CouponInventory", b"FGFactoryLegs", b"InventoryPotential", b"powerInfo"):
-            continue
-        conn_counts[(cm.group(1).decode("ascii", "ignore"), cname.decode("ascii", "ignore"))] += 1
+    # 2. Produktionsmaschinen, Stromschalter & Stromkreise auslesen
+    def read_str_prop_tag(blk: bytes) -> str:
+        tm = re.search(rb"mBuildingTag\x00\x0c\x00\x00\x00StrProperty\x00.{9}(.{4})", blk, re.DOTALL)
+        if not tm:
+            return ""
+        slen = struct.unpack("<i", tm.group(1))[0]
+        pos = tm.end()
+        if slen > 1 and slen < 120 and pos + slen <= len(blk):
+            return blk[pos : pos + slen - 1].decode("utf-8", errors="ignore").strip()
+        if slen < -1 and slen > -120 and pos + (-slen) * 2 <= len(blk):
+            return blk[pos : pos + (-slen - 1) * 2].decode("utf-16-le", errors="ignore").strip()
+        return ""
 
-    mach_conn = defaultdict(lambda: {
-        "power": False,
-        "belt_in": 0,
-        "belt_out": 0,
-        "pipe_in": 0,
-        "pipe_out": 0,
-        "pipe_any": 0,
-    })
-    for (short_inst, cname), cnt in conn_counts.items():
-        if cnt > 2:
-            low = cname.lower()
-            if "power" in low:
-                mach_conn[short_inst]["power"] = True
-            elif "hyper" in low:
-                continue
-            elif "pipe" in low:
-                mach_conn[short_inst]["pipe_any"] += 1
-                if "input" in low or "in" in low:
-                    mach_conn[short_inst]["pipe_in"] += 1
-                elif "output" in low or "out" in low:
-                    mach_conn[short_inst]["pipe_out"] += 1
-            elif low.startswith("connection"):
-                mach_conn[short_inst]["pipe_any"] += 1
-            elif "input" in low or low.startswith("in"):
-                mach_conn[short_inst]["belt_in"] += 1
-            elif "output" in low or low.startswith("out"):
-                mach_conn[short_inst]["belt_out"] += 1
+    on_switch_shorts = set()
+    off_switch_shorts = {}
+    switches_list = []
+    sw_on_pat = re.compile(rb"mIsSwitchOn\x00\x0d\x00\x00\x00BoolProperty\x00.{8}(.)", re.DOTALL)
+    sw_prio_pat = re.compile(rb"mPriority\x00\x0c\x00\x00\x00IntProperty\x00.{9}(.{4})", re.DOTALL)
+    for sw_inst, sw_cls in power_switch_map.items():
+        sw_short = short_actor(sw_inst)
+        sw_tok = (sw_short + ".PowerConnection").encode("ascii", errors="ignore")
+        idx = raw.find(sw_tok, body_start)
+        is_on = False
+        sw_tag = ""
+        sw_prio = 0
+        if idx != -1:
+            sw_blk = raw[max(body_start, idx - 220) : min(raw_len, idx + 520)]
+            m_on = sw_on_pat.search(sw_blk)
+            is_on = bool(m_on and m_on.group(1) == b"\x01")
+            sw_tag = read_str_prop_tag(sw_blk)
+            m_pr = sw_prio_pat.search(sw_blk)
+            if m_pr:
+                pv = struct.unpack("<i", m_pr.group(1))[0]
+                if 0 <= pv <= 8:
+                    sw_prio = pv
+        is_prio = (sw_cls == b"Build_PriorityPowerSwitch_C")
+        if not sw_tag:
+            sw_tag = "Prioritäts-Schalter" if is_prio else "Stromschalter"
+        if is_on:
+            on_switch_shorts.add(sw_short)
+        else:
+            off_switch_shorts[sw_short] = sw_tag
+        sw_pos = actor_coords.get(sw_inst)
+        switches_list.append({
+            "name": sw_tag,
+            "isPriority": is_prio,
+            "on": is_on,
+            "priority": sw_prio,
+            "loc": format_coord_label(sw_pos[0], sw_pos[1]) if sw_pos else "Map-weit",
+        })
 
     # 2a. Stromkreise (FGPowerCircuit -> mComponents) prüfen:
-    # Erkennt, wenn das Hauptkabel gekappt wurde (Maschine hängt am Mast, aber Stromkreis hat kein Kraftwerk!)
+    # Trennt echte gekappte Hauptleitungen von absichtlich ausgeschalteten Stromschaltern!
     unpowered_circuit_actors = set()
+    switched_off_circuit_actors = {}
     mcomp_pat = re.compile(rb"mComponents\x00\x0e\x00\x00\x00ArrayProperty\x00")
     for mc in mcomp_pat.finditer(raw):
         end_pos = raw.find(b"\x05\x00\x00\x00None\x00", mc.end())
@@ -1369,30 +1462,35 @@ def parse_savegame(file_path: Path, previous_state: dict):
         comps = re.findall(rb"PersistentLevel\.([A-Za-z0-9_]+)\.[A-Za-z0-9_]+\x00", blk)
         if not comps:
             continue
+        comp_strs = [c.decode("ascii", "ignore") for c in comps]
         has_power_source = any(
-            c.startswith((
-                b"Build_Generator",
-                b"Build_AlienPower",
-                b"Build_PowerStorage",
-                b"Build_PowerSwitch",
-                b"Build_PriorityPowerSwitch",
-                b"Build_TrainStation",
-            ))
-            for c in comps
+            cs.startswith((
+                b"Build_Generator".decode("ascii"),
+                "Build_AlienPower",
+                "Build_PowerStorage",
+                "Build_TrainStation",
+            )) or (cs in on_switch_shorts)
+            for cs in comp_strs
         )
         if not has_power_source:
-            for c in comps:
-                unpowered_circuit_actors.add(c.decode("ascii", "ignore"))
+            off_sw_names = [off_switch_shorts[cs] for cs in comp_strs if cs in off_switch_shorts]
+            if off_sw_names:
+                sw_lbl = off_sw_names[0]
+                for cs in comp_strs:
+                    switched_off_circuit_actors[cs] = sw_lbl
+            else:
+                for cs in comp_strs:
+                    unpowered_circuit_actors.add(cs)
 
     def get_missing_connections(inst_path: str, rec_cls: str = "", mach_type: str = "") -> list[str]:
-        short = inst_path.split(":PersistentLevel.")[-1] if ":PersistentLevel." in inst_path else inst_path
+        short = short_actor(inst_path)
         c = mach_conn.get(short)
         if not c:
             return ["Strom (Kabel fehlt)", "Förderband-Eingang", "Förderband-Ausgang"]
         missing = []
         if not c["power"]:
             missing.append("Strom (Kabel fehlt)")
-        elif short in unpowered_circuit_actors:
+        elif (short in unpowered_circuit_actors) and (short not in switched_off_circuit_actors):
             missing.append("Strom (Hauptleitung getrennt)")
 
         ports = get_expected_ports(rec_cls, mach_type) if rec_cls else None
@@ -1465,18 +1563,21 @@ def parse_savegame(file_path: Path, previous_state: dict):
                 prod_boost = vb
 
         is_paused = b"mIsProductionPaused\x00\r\x00\x00\x00BoolProperty\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01" in after
+        sw_off_name = switched_off_circuit_actors.get(short_actor(inst_key), "") if inst_key else ""
+        is_switched_off = bool(sw_off_name)
+        is_inactive_intentional = is_paused or is_switched_off
         if rec in RECIPE_DB:
             _, _, _, rec_mach_type = RECIPE_DB[rec]
         else:
             _, _, _, rec_mach_type = pretty_recipe_fallback(rec, inst_key)
         missing_conns = get_missing_connections(inst_key, rec, rec_mach_type) if inst_key else []
         # Nur echte fehlende Anschlüsse (Strom / Eingang / Ausgang) zählen als kritische Störung,
-        # NICHT normaler Rückstau (voller Ausgangspuffer am Ende einer Kette)!
-        has_conn_error = bool(missing_conns)
+        # NICHT normaler Rückstau (voller Ausgangspuffer am Ende einer Kette) oder Stromschalter AUS!
+        has_conn_error = bool(missing_conns) and (not is_switched_off)
         is_low = False
         is_idle_no_mat = False
         real_eff = 0.0
-        if not is_paused and not has_conn_error:
+        if not is_inactive_intentional and not has_conn_error:
             prog = 0.0
             prog_m = prog_pat.search(after)
             if prog_m:
@@ -1514,7 +1615,12 @@ def parse_savegame(file_path: Path, previous_state: dict):
                     real_eff = 0.0
                     is_idle_no_mat = True
 
-        raw_machines.append((rec, inst_key, pot, prod_boost, real_eff, is_paused, has_conn_error, is_low, is_idle_no_mat, missing_conns))
+            # Hand-befüllte Biomasse-/Biotreibstoff-Konstruktoren pausieren regulär, wenn Blätter/Holz alle oder Lager voll sind -> KEINE Störung!
+            if rec in HAND_FED_BIOMASS_RECIPES:
+                is_low = False
+                is_idle_no_mat = False
+
+        raw_machines.append((rec, inst_key, pot, prod_boost, real_eff, is_paused, is_switched_off, has_conn_error, is_low, is_idle_no_mat, missing_conns))
 
     # Auch Maschinen OHNE Rezept erfassen (Koordinaten-Cluster erweitern)
     no_recipe_machines = []
@@ -1526,14 +1632,15 @@ def parse_savegame(file_path: Path, previous_state: dict):
 
     inst_to_loc = assign_location_clusters(used_coords, radius_m=250.0)
 
-    stats = defaultdict(lambda: {"total": 0, "active": 0, "zero": 0, "paused": 0, "low": 0, "idle": 0, "inst_sample": ""})
+    stats = defaultdict(lambda: {"total": 0, "active": 0, "zero": 0, "paused": 0, "switched_off": 0, "low": 0, "idle": 0, "inst_sample": ""})
     loc_stats = defaultdict(lambda: {
-        "total": 0, "active": 0, "zero": 0, "paused": 0, "low": 0, "idle": 0,
+        "total": 0, "active": 0, "zero": 0, "paused": 0, "switched_off": 0, "low": 0, "idle": 0,
         "curr_mw": 0.0, "max_mw": 0.0, "active_pot_sum": 0.0, "max_pot_sum": 0.0,
         "inst_sample": "", "missing_reasons": Counter()
     })
+    paused_prod_insts = set()
 
-    for rec, inst_key, pot, prod_boost, real_eff, is_paused, has_conn_error, is_low, is_idle_no_mat, missing_conns in raw_machines:
+    for rec, inst_key, pot, prod_boost, real_eff, is_paused, is_switched_off, has_conn_error, is_low, is_idle_no_mat, missing_conns in raw_machines:
         loc_label = inst_to_loc.get(inst_key, "Map-weit")
         if rec in RECIPE_DB:
             _, _, _, mach_type = RECIPE_DB[rec]
@@ -1542,8 +1649,8 @@ def parse_savegame(file_path: Path, previous_state: dict):
 
         base_p = MACHINE_BASE_POWER_MW.get(mach_type, 15.0)
         max_mach_mw = base_p * (pot ** 1.321928) * (prod_boost ** 2)
-        is_producing = (not is_paused) and (not has_conn_error) and (real_eff > 0.01)
-        curr_mach_mw = (max_mach_mw * real_eff) if is_producing else 0.1  # 0.1 MW Standby im Leerlauf
+        is_producing = (not is_paused) and (not is_switched_off) and (not has_conn_error) and (real_eff > 0.01)
+        curr_mach_mw = (max_mach_mw * real_eff) if is_producing else (0.0 if is_switched_off else 0.1)
 
         stats[rec]["total"] += 1
         if is_producing:
@@ -1562,9 +1669,16 @@ def parse_savegame(file_path: Path, previous_state: dict):
         if not entry["inst_sample"] and inst_key:
             entry["inst_sample"] = inst_key
 
-        if is_paused:
+        if is_switched_off:
+            stats[rec]["switched_off"] += 1
+            entry["switched_off"] += 1
+            if inst_key:
+                paused_prod_insts.add(inst_key)
+        elif is_paused:
             stats[rec]["paused"] += 1
             entry["paused"] += 1
+            if inst_key:
+                paused_prod_insts.add(inst_key)
         elif has_conn_error:
             stats[rec]["zero"] += 1
             entry["zero"] += 1
@@ -1582,6 +1696,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
     total_curr_power_mw = 0.0
     total_max_power_mw = 0.0
     total_paused = sum(d["paused"] for d in stats.values())
+    total_switched_off = sum(d["switched_off"] for d in stats.values())
     total_low = sum(d["low"] for d in stats.values())
 
     for (loc_label, rec_cls), d in sorted(loc_stats.items(), key=lambda x: (-x[1]["total"], x[0][0])):
@@ -1600,6 +1715,14 @@ def parse_savegame(file_path: Path, previous_state: dict):
         total_max_power_mw += line_max_mw
 
         issue = ""
+        inactive_cnt = d["switched_off"] + d["paused"]
+        inactive_parts = []
+        if d["switched_off"] > 0:
+            inactive_parts.append(f"{d['switched_off']}× Schalter aus")
+        if d["paused"] > 0:
+            inactive_parts.append(f"{d['paused']}× Standby")
+        inactive_lbl = ", ".join(inactive_parts)
+
         if d["zero"] > 0:
             reasons_txt = ", ".join(f"{k} ({v}×)" if "fehlt" in k or "getrennt" in k else f"{k} fehlt ({v}×)" for k, v in d["missing_reasons"].most_common())
             issue = f"{d['zero']}× Anschluss fehlt"
@@ -1612,18 +1735,6 @@ def parse_savegame(file_path: Path, previous_state: dict):
                 "count": f"{d['zero']} von {d['total']}",
                 "status": "Anschluss fehlt",
                 "hint": f"Nicht angeschlossen: {reasons_txt}",
-            })
-        elif d["paused"] > 0:
-            issue = f"{d['paused']}× Pausiert"
-            alerts.append({
-                "severity": "warn",
-                "category": "paused",
-                "affected": d["paused"],
-                "dept": loc_label,
-                "target": f"{name} ({machine})",
-                "count": f"{d['paused']} von {d['total']}",
-                "status": "Manuell Pausiert",
-                "hint": "Standby-Schalter in der Maschine ist aktiviert",
             })
         elif d["low"] > 0:
             issue = f"{d['low']}× Zu wenig Nachschub"
@@ -1671,6 +1782,8 @@ def parse_savegame(file_path: Path, previous_state: dict):
             "count": d["total"],
             "activeCount": d["active"],
             "idleCount": d["idle"],
+            "inactiveCount": inactive_cnt,
+            "inactiveLabel": inactive_lbl,
             "rate": avg_rate,
             "actualOutput": actual_out,
             "maxOutput": max_out,
@@ -1703,8 +1816,8 @@ def parse_savegame(file_path: Path, previous_state: dict):
     loc_demand = defaultdict(float)    # (loc_label, base_material) -> verbrauchte Menge/min
     global_demand = defaultdict(float) # base_material -> gesamte verbrauchte Menge/min
 
-    for rec, inst_key, pot, _boost, real_eff, is_paused, is_zero, is_low, _idle, _ in raw_machines:
-        is_producing = (not is_paused) and (not is_zero) and (real_eff > 0.01)
+    for rec, inst_key, pot, _boost, real_eff, is_paused, is_switched_off, is_zero, is_low, _idle, _ in raw_machines:
+        is_producing = (not is_paused) and (not is_switched_off) and (not is_zero) and (real_eff > 0.01)
         if not is_producing:
             continue
         inputs = RECIPE_INPUTS.get(rec)
@@ -1807,7 +1920,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
         "Recipe_Alternate_SloppyAlumina_C": ("bauxite", "Bauxit"),
     }
     prod_ore_anchors = []
-    for rec, inst_key, _, _, _, _, _, _, _, _ in raw_machines:
+    for rec, inst_key, _, _, _, _, _, _, _, _, _ in raw_machines:
         if rec in recipe_to_ore_hint and inst_key in actor_coords:
             prod_ore_anchors.append((actor_coords[inst_key], recipe_to_ore_hint[rec]))
     for g_inst, g_cls in gens.items():
@@ -1817,6 +1930,7 @@ def parse_savegame(file_path: Path, previous_state: dict):
     # Einmalig alle mExtractableResource / Miner-Blöcke über den gesamten raw-Stream zuordnen
     resource_used = Counter()
     miners_list = []
+    switched_off_miners_count = 0
 
     res_name_tokens = [
         ("iron", "Eisenerz", b"iron"),
@@ -1895,12 +2009,13 @@ def parse_savegame(file_path: Path, previous_state: dict):
         m_mw = round(MACHINE_BASE_POWER_MW.get(mtype, 15.0) * (pot ** 1.321928), 1)
         total_max_power_mw += m_mw
 
-        short_m = m_inst.split(":PersistentLevel.")[-1] if ":PersistentLevel." in m_inst else m_inst
+        short_m = short_actor(m_inst)
         mc_info = mach_conn.get(short_m)
+        miner_switched_off = short_m in switched_off_circuit_actors
         miner_missing = []
         if not mc_info or not mc_info["power"]:
             miner_missing.append("Strom (Kabel fehlt)")
-        elif short_m in unpowered_circuit_actors:
+        elif (short_m in unpowered_circuit_actors) and not miner_switched_off:
             miner_missing.append("Strom (Hauptleitung getrennt)")
         if mtype == "Öl-Extraktor":
             if not mc_info or mc_info["pipe_any"] == 0:
@@ -1910,7 +2025,9 @@ def parse_savegame(file_path: Path, previous_state: dict):
                 miner_missing.append("Förderband-Ausgang")
 
         miner_ok = len(miner_missing) == 0
-        if miner_ok:
+        if miner_switched_off:
+            switched_off_miners_count += 1
+        elif miner_ok:
             total_curr_power_mw += m_mw
         else:
             total_curr_power_mw += 0.1
@@ -1931,9 +2048,10 @@ def parse_savegame(file_path: Path, previous_state: dict):
             "loc": loc_str,
             "clockPct": clock_pct,
             "shards": shards,
-            "powerMW": m_mw if miner_ok else 0.1,
+            "powerMW": 0.0 if miner_switched_off else (m_mw if miner_ok else 0.1),
             "estimated": res_estimated,
-            "ok": miner_ok,
+            "switchedOff": miner_switched_off,
+            "ok": miner_ok or miner_switched_off,
         })
 
     # 3b. Alle weiteren strombetriebenen Gebäude (Wasser-Extraktor, Pumpen, Kraftwerke, Logistik, Schredder, Radar, Hypertube) prüfen
@@ -1943,12 +2061,18 @@ def parse_savegame(file_path: Path, previous_state: dict):
     extra_faults = defaultdict(lambda: {"cnt": 0, "reasons": Counter()})
 
     for e_inst, cls_b in extra_buildings_map.items():
+        short_e = short_actor(e_inst)
+        ec = mach_conn.get(short_e)
+        # HUB Tutorial-Biomasse-Brenner ohne angeschlossenes Kabel komplett ignorieren
+        if cls_b == b"Build_GeneratorIntegratedBiomass_C" and (not ec or not ec["power"]):
+            continue
+        # Über Stromschalter absichtlich ausgeschaltete Anlagen nicht als Störung melden
+        if short_e in switched_off_circuit_actors:
+            continue
         b_label, needs_pwr, is_gen, needs_in, needs_pipe = EXTRA_POWERED_BUILDINGS[cls_b]
         loc_e = extra_inst_to_loc.get(e_inst, "Map-weit")
         extra_totals[(loc_e, b_label)] += 1
 
-        short_e = e_inst.split(":PersistentLevel.")[-1] if ":PersistentLevel." in e_inst else e_inst
-        ec = mach_conn.get(short_e)
         miss = []
         if needs_pwr:
             if not ec or not ec["power"]:
@@ -2506,9 +2630,9 @@ def parse_savegame(file_path: Path, previous_state: dict):
                                 reserve_bio_items += qty
                                 reserve_bio_mj += qty * mj_u
 
-        # Falls aktive Biomasse-Brenner weniger Stacks haben als gezählte Brenner: Rest als leer markieren
-        if len(burner_fuel_mj_list) < total_bio_burners:
-            empty_bio_burners = max(empty_bio_burners, total_bio_burners - len(burner_fuel_mj_list))
+        # Falls aktive Biomasse-Brenner weniger Stacks haben als gezählte Brenner: Rest als leer markieren (ohne unverbundene HUB-Brenner!)
+        fueled_total_known = bio_fueled_cnt + hub_bio_fueled_cnt
+        empty_bio_burners = max(0, total_bio_burners - max(len(burner_fuel_mj_list), fueled_total_known))
 
         non_bio_mw = sum(fuel_mw.values()) + apa_mw + geo_mw + coal_mw + nuke_mw
         bio_cap_mw = bio_mw + hub_bio_mw
@@ -2574,8 +2698,8 @@ def parse_savegame(file_path: Path, previous_state: dict):
     }
     oil_pump_offline = sum(1 for m in miners_list if m.get("type") == "Öl-Extraktor" and not m.get("ok", True))
     fuel_chain_offline = 0
-    for rec, _ik, _pot, _b, _eff, is_p, has_ce, _low, _idle, _mc in raw_machines:
-        if rec in FUEL_CHAIN_RECIPES and (is_p or has_ce):
+    for rec, _ik, _pot, _b, _eff, is_p, is_sw_off, has_ce, _low, _idle, _mc in raw_machines:
+        if rec in FUEL_CHAIN_RECIPES and (not is_sw_off) and (is_p or has_ce):
             fuel_chain_offline += 1
     water_pump_offline = sum(
         info["cnt"]
@@ -2902,6 +3026,8 @@ def parse_savegame(file_path: Path, previous_state: dict):
     for hx, hy in hub_coords:
         map_items.append({"x": round(hx), "y": round(hy), "cat": "hub", "label": "HUB", "detail": "Start-Basis / HUB", "ok": True})
     for g_inst, g_cls in gens.items():
+        if g_cls == b"Build_GeneratorIntegratedBiomass_C" and g_inst not in hub_bio_paths:
+            continue
         if g_inst in actor_coords:
             gx, gy = actor_coords[g_inst]
             g_lbl = gen_classes.get(g_cls, ("Generator", 0))[0]
@@ -2912,9 +3038,14 @@ def parse_savegame(file_path: Path, previous_state: dict):
     for m_inst, m_type in miner_map.items():
         if m_inst in actor_coords:
             mx, my = actor_coords[m_inst]
-            m_short = m_inst.split(":PersistentLevel.")[-1] if ":PersistentLevel." in m_inst else m_inst
-            m_ok = not (m_short in unpowered_circuit_actors)
-            map_items.append({"x": round(mx), "y": round(my), "cat": "miner", "label": m_type, "detail": "Ressourcen-Abbau", "ok": m_ok})
+            m_short = short_actor(m_inst)
+            m_sw_off = m_short in switched_off_circuit_actors
+            m_ok = m_sw_off or (m_short not in unpowered_circuit_actors)
+            map_items.append({
+                "x": round(mx), "y": round(my), "cat": "miner", "label": m_type,
+                "detail": "Ausgeschaltet (Schalter)" if m_sw_off else "Ressourcen-Abbau",
+                "ok": m_ok, "off": m_sw_off,
+            })
     for c_inst, c_lbl in container_map.items():
         if c_inst in actor_coords:
             cx, cy = actor_coords[c_inst]
@@ -2941,17 +3072,19 @@ def parse_savegame(file_path: Path, previous_state: dict):
     for p_inst, p_mtype in built_prod_map.items():
         if p_inst in actor_coords:
             px, py = actor_coords[p_inst]
-            p_short = p_inst.split(":PersistentLevel.")[-1] if ":PersistentLevel." in p_inst else p_inst
-            p_miss = get_missing_connections(p_inst, "", p_mtype)
-            p_ok = len(p_miss) == 0
+            p_short = short_actor(p_inst)
+            p_off = (p_inst in paused_prod_insts) or (p_short in switched_off_circuit_actors)
+            p_miss = [] if p_off else get_missing_connections(p_inst, "", p_mtype)
+            p_ok = p_off or (len(p_miss) == 0)
             map_items.append({
                 "x": round(px),
                 "y": round(py),
                 "rot": actor_rot.get(p_inst, 0),
                 "cat": "prod",
                 "label": p_mtype,
-                "detail": "OK" if p_ok else ("Fehlt: " + ", ".join(p_miss[:2])),
+                "detail": "Ausgeschaltet (Schalter / Standby)" if p_off else ("OK" if p_ok else ("Fehlt: " + ", ".join(p_miss[:2]))),
                 "ok": p_ok,
+                "off": p_off,
             })
     # Live-Positionen von Zügen, Drohnen & LKWs auf der Karte
     for v_inst, v_xy in actor_coords.items():
@@ -3034,11 +3167,82 @@ def parse_savegame(file_path: Path, previous_state: dict):
         seen_lines.add(key)
         x1, y1 = short_coords[a]
         x2, y2 = short_coords[b]
-        if math.hypot(x2 - x1, y2 - y1) <= 300.0:
+        if math.hypot(x2 - x1, y2 - y1) <= 500.0:
             map_lines.append([round(x1), round(y1), round(x2), round(y2), "r"])
             rail_cnt += 1
             if rail_cnt >= 2500:
                 break
+
+    # LKW- & Traktor-Routen (BP_VehicleTargetPoint_C -> mNext)
+    wp_next_pat = re.compile(
+        rb"(BP_VehicleTargetPoint_C_[0-9]+).{1,340}?mNext\x00\x0f\x00\x00\x00ObjectProperty\x00.{10,130}?(BP_VehicleTargetPoint_C_[0-9]+)\x00",
+        re.DOTALL,
+    )
+    truck_line_cnt = 0
+    for wpm in wp_next_pat.finditer(raw, body_start):
+        wa = wpm.group(1).decode("ascii", "ignore")
+        wb = wpm.group(2).decode("ascii", "ignore")
+        if wa == wb or wa not in short_coords or wb not in short_coords:
+            continue
+        key = ("t", wa, wb) if wa < wb else ("t", wb, wa)
+        if key in seen_lines:
+            continue
+        seen_lines.add(key)
+        x1, y1 = short_coords[wa]
+        x2, y2 = short_coords[wb]
+        dist = math.hypot(x2 - x1, y2 - y1)
+        if 0.5 < dist <= 350.0:
+            map_lines.append([round(x1), round(y1), round(x2), round(y2), "t"])
+            truck_line_cnt += 1
+            if truck_line_cnt >= 2500:
+                break
+
+    # Drohnen-Flugrouten (Build_DroneStation_C -> mPairedStation -> FGDroneStationInfo)
+    ds_num_to_xy = {}
+    for sh, xy in short_coords.items():
+        if sh.startswith("Build_DroneStation_C_"):
+            try:
+                ds_num_to_xy[int(sh.rsplit("_", 1)[-1])] = xy
+            except ValueError:
+                pass
+
+    def resolve_drone_info_xy(info_num: int):
+        for delta in (2, -2, 1, -1, 0, 3, -3, 4, -4):
+            cand = info_num + delta
+            if cand in ds_num_to_xy:
+                return ds_num_to_xy[cand]
+        return None
+
+    drone_pair_pat = re.compile(
+        rb"(Build_DroneStation_C_([0-9]+)).{1,260}?mPairedStation\x00\x0f\x00\x00\x00ObjectProperty\x00.{10,130}?FGDroneStationInfo_([0-9]+)\x00",
+        re.DOTALL,
+    )
+    for dpm in drone_pair_pat.finditer(raw, body_start):
+        ds_inst = dpm.group(1).decode("ascii", "ignore")
+        if ds_inst not in short_coords:
+            continue
+        xy1 = short_coords[ds_inst]
+        xy2 = resolve_drone_info_xy(int(dpm.group(3)))
+        if not xy2:
+            continue
+        p1 = (round(xy1[0]), round(xy1[1]))
+        p2 = (round(xy2[0]), round(xy2[1]))
+        if p1 == p2:
+            continue
+        key = ("d", p1, p2) if p1 < p2 else ("d", p2, p1)
+        if key in seen_lines:
+            continue
+        seen_lines.add(key)
+        map_lines.append([p1[0], p1[1], p2[0], p2[1], "d"])
+
+    # Weltraumlift-Phase (GP_Project_Assembly_Phase_1..5) auslesen
+    game_phase_num = 1
+    gp_m = re.search(rb"mCurrentGamePhase\x00.{10,160}?GP_Project_Assembly_Phase_([0-9]+)", raw, re.DOTALL)
+    if gp_m:
+        try:
+            game_phase_num = max(1, min(5, int(gp_m.group(1))))
+        except ValueError:
+            pass
 
     # 6. Persistenter Bau-Verlauf
     now_str = datetime.now().strftime("%H:%M:%S")
@@ -3145,8 +3349,17 @@ def parse_savegame(file_path: Path, previous_state: dict):
             "prod_power_mw": round(total_curr_power_mw, 1),
             "max_power_mw": round(total_max_power_mw, 1),
             "storage_containers": storage_container_count,
+            "game_phase": game_phase_num,
         },
         "power": power_data,
+        "switches": {
+            "total": len(switches_list),
+            "onCount": sum(1 for s in switches_list if s["on"]),
+            "offCount": sum(1 for s in switches_list if not s["on"]),
+            "standbyMachines": total_paused,
+            "switchedOffMachines": total_switched_off + switched_off_miners_count,
+            "list": switches_list[:60],
+        },
         "sink": sink_data,
         "storage": storage_data,
         "mapItems": map_items,

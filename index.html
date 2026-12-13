@@ -494,6 +494,71 @@
             border-radius: 5px;
             padding: 4px 8px;
         }
+        .guide-hero-card {
+            background: linear-gradient(135deg, rgba(0, 240, 255, 0.10), rgba(168, 85, 247, 0.08));
+            border: 1px solid rgba(0, 240, 255, 0.45);
+            border-left: 5px solid var(--neon-cyan);
+            border-radius: 8px;
+            padding: 12px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            flex-shrink: 0;
+        }
+        .guide-power-warn {
+            background: rgba(255, 140, 36, 0.14);
+            border: 1px solid rgba(255, 140, 36, 0.55);
+            border-radius: 6px;
+            padding: 7px 10px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: #ffb86c;
+        }
+        .guide-steps-list {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 6px;
+        }
+        .guide-step-pill {
+            background: rgba(11, 15, 24, 0.75);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 6px 9px;
+            font-size: 0.75rem;
+            color: var(--text-main);
+            line-height: 1.35;
+        }
+        .guide-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+            gap: 10px;
+        }
+        .guide-stage-card {
+            background: rgba(17, 23, 34, 0.9);
+            border: 1px solid var(--border-color);
+            border-radius: 7px;
+            padding: 10px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+        }
+        .guide-stage-card.is-current {
+            border-color: rgba(0, 240, 255, 0.65);
+            box-shadow: 0 0 14px rgba(0, 240, 255, 0.12);
+        }
+        .guide-stage-card.is-done {
+            border-color: rgba(0, 255, 136, 0.45);
+        }
+        .guide-goal-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 0.76rem;
+            padding: 4px 7px;
+            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.03);
+        }
         .kpi-box.alert-box {
             border-left: 4px solid var(--neon-red);
             cursor: pointer;
@@ -2114,6 +2179,10 @@
                 <span>🕒 Bau-Verlauf</span>
                 <span class="nav-badge" id="badge-changelog">0</span>
             </button>
+            <button class="nav-btn" id="btn-guide" onclick="switchView('guide')">
+                <span>🧭 Bau-Begleiter</span>
+                <span class="nav-badge" id="badge-guide">Stufe 1</span>
+            </button>
             <button class="nav-btn" id="btn-planner" onclick="switchView('planner')">
                 <span>📐 Projektplaner</span>
                 <span class="nav-badge" id="badge-planner">Neu</span>
@@ -2544,6 +2613,7 @@
                     </div>
                     <div class="map-filter-group">
                         <button type="button" class="map-chip-btn active" id="btnToggleMapOres" onclick="toggleMapOres()">💎 Erze</button>
+                        <button type="button" class="map-chip-btn active" id="btnToggleMapRoutes" onclick="toggleMapRoutes()">🚆 Routen</button>
                         <button type="button" class="map-chip-btn" onclick="fitFactoryMap(false)">🎯 Auf Fabrik</button>
                         <button type="button" class="map-chip-btn" onclick="fitFactoryMap(true)">🌍 Ganze Welt</button>
                         <button type="button" class="map-chip-btn" onclick="zoomFactoryMap(1.35)">+</button>
@@ -2615,6 +2685,38 @@
                     </div>
                 </div>
                 <div class="scroll-area" id="changelogList"></div>
+            </div>
+        </section>
+
+        <!-- Ansicht 5b: Bau-Begleiter (Live Schritt-für-Schritt & Große Effizienz-Projekte) -->
+        <section id="view-guide" class="view-section">
+            <div class="subtab-bar">
+                <button type="button" class="subtab-btn active" id="guide-tab-btn-next" onclick="switchGuideTab('next')">🧭 Schritt-für-Schritt (Live)</button>
+                <button type="button" class="subtab-btn" id="guide-tab-btn-mega" onclick="switchGuideTab('mega')">🏗 Große Effizienz-Projekte</button>
+            </div>
+
+            <div id="guide-tab-next" class="subtab-panel active">
+                <div class="guide-hero-card" id="guideNextStepCard"></div>
+                <div class="panel-box grow" style="margin-top:8px;">
+                    <div class="panel-header-row">
+                        <h2>📋 Dein roter Faden (Stufe 1 bis Endgame, live nach Autosave)</h2>
+                        <span id="guideStageHeader" style="font-size:0.75rem; color:var(--neon-cyan); font-weight:700;">Analysiere Savegame...</span>
+                    </div>
+                    <div class="scroll-area">
+                        <div class="guide-grid" id="guideStagesList"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="guide-tab-mega" class="subtab-panel">
+                <div class="info-banner">
+                    <strong>🏗 Fertige Effizienz-Baupläne (100% abgestimmte Verhältnisse):</strong> Egal ob kleiner sauberer Start oder spätere Mega-Fabrik. Jeder Bauplan prüft automatisch deinen freien Strom-Puffer und lässt sich mit 1 Klick in den Projektplaner laden.
+                </div>
+                <div class="panel-box grow">
+                    <div class="scroll-area">
+                        <div class="guide-grid" id="guideMegaList"></div>
+                    </div>
+                </div>
             </div>
         </section>
 
@@ -2863,7 +2965,7 @@
         }
 
         const APP_VERSION = '1.0';
-        let GITHUB_REPO = 'kallimiro92/FacMonitoring-Leitstand';
+        let GITHUB_REPO = 'kallimiro92/FacMonitoring';
         let CURRENT_LANG = 'de';
         const NOTES_STORAGE_KEY = 'fm_notes_' + APP_VERSION;
         const PIONEER_NAME_KEY = 'fm_user_name';
@@ -3035,14 +3137,21 @@
             else if (n.includes('schrauben')) { color = '#38bdf8'; shape = 'screw'; }
             else if (n.includes('draht') || n.includes('kabel') || n.includes('blitzdraht')) { color = n.includes('turbodraht') ? '#facc15' : '#fb923c'; shape = 'wire'; }
             else if (n.includes('rahmen') || n.includes('gerüst')) { color = n.includes('schwer') ? '#f59e0b' : '#cbd5e1'; shape = 'frame'; }
-            else if (n.includes('rotor') || n.includes('stator') || n.includes('antrieb')) { color = '#f97316'; shape = 'gear'; }
+            else if (n.includes('motor') || n.includes('turbomotor')) { color = '#fb923c'; shape = 'motor'; }
+            else if (n.includes('rotor') || n.includes('stator') || n.includes('antriebseinheit')) { color = '#f97316'; shape = 'gear'; }
+            else if (n.includes('blätter') || n.includes('holz') || n.includes('myzel') || n.includes('biomasse') || n.includes('biotreibstoff') || n.includes('protein')) { color = '#4ade80'; shape = 'leaf'; }
+            else if (n.includes('batterie') || n.includes('brennstab') || n.includes('uranze') || n.includes('steuerstab') || n.includes('singularität')) { color = '#a3e635'; shape = 'battery'; }
+            else if (n.includes('kühlkörper') || n.includes('kühlsystem')) { color = '#38bdf8'; shape = 'fan'; }
+            else if (n.includes('beschichtung') || n.includes('gerüst') || n.includes('verkabelung') || n.includes('leitsystem') || n.includes('magnetfeld') || n.includes('antriebsrakete') || n.includes('pasta') || n.includes('bildhauer') || n.includes('warp') || n.includes('erweiterungsserver') || n.includes('druckumwand')) { color = '#fbbf24'; shape = 'rocket'; }
+            else if (n.includes('diamant') || n.includes('dunkle') || n.includes('superposition') || n.includes('quanten') || n.includes('zeitkristall') || n.includes('sam')) { color = '#e879f9'; shape = 'atom'; }
+            else if (n.includes('schwarzpulver') || n.includes('rauchfrei') || n.includes('verdichtete kohle')) { color = '#facc15'; shape = 'pellet'; }
             else if (n.includes('beton') || n.includes('kalkstein')) { color = '#a8a29e'; shape = 'concrete'; }
             else if (n.includes('schweröl') || n.includes('rohöl')) { color = '#a855f7'; shape = 'fluid'; }
-            else if (n.includes('treibstoff') || n.includes('raketen') || n.includes('turbo') || n.includes('lösung')) { color = n.includes('raketen') ? '#ef4444' : (n.includes('turbo') ? '#f43f5e' : '#f59e0b'); shape = 'fluid'; }
+            else if (n.includes('treibstoff') || n.includes('raketen') || n.includes('turbo') || n.includes('lösung') || n.includes('säure') || n.includes('wasser')) { color = n.includes('raketen') ? '#ef4444' : (n.includes('turbo') ? '#f43f5e' : (n.includes('wasser') ? '#38bdf8' : '#f59e0b')); shape = 'fluid'; }
             else if (n.includes('polymerharz') || n.includes('kunststoff') || n.includes('gummi')) { color = n.includes('polymer') ? '#38bdf8' : (n.includes('gummi') ? '#475569' : '#60a5fa'); shape = 'pellet'; }
-            else if (n.includes('platine') || n.includes('computer') || n.includes('funksteuer')) { color = n.includes('super') ? '#c084fc' : '#22c55e'; shape = 'chip'; }
-            else if (n.includes('quarz') || n.includes('zeitkristall') || n.includes('sam')) { color = n.includes('zeit') || n.includes('sam') ? '#d946ef' : '#f472b6'; shape = 'crystal'; }
-            else if (n.includes('ficsite') || n.includes('beschichtung')) { color = '#fbbf24'; shape = 'trigon'; }
+            else if (n.includes('platine') || n.includes('computer') || n.includes('funksteuer') || n.includes('begrenzer') || n.includes('anschluss')) { color = n.includes('super') ? '#c084fc' : '#22c55e'; shape = 'chip'; }
+            else if (n.includes('quarz')) { color = '#f472b6'; shape = 'crystal'; }
+            else if (n.includes('ficsite')) { color = '#fbbf24'; shape = 'trigon'; }
             else if (n.includes('eisen')) { color = '#cbd5e1'; shape = 'ore'; }
             else if (n.includes('kupfer')) { color = '#f97316'; shape = 'ore'; }
             else if (n.includes('kohle')) { color = '#64748b'; shape = 'ore'; }
@@ -3060,6 +3169,12 @@
                 wire: `<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7" stroke="${color}" stroke-width="2" stroke-dasharray="4 2"/><circle cx="12" cy="12" r="3" fill="${color}"/></svg>`,
                 frame: `<svg viewBox="0 0 24 24" fill="none"><path d="M5 5H19V19H5V5Z" stroke="${color}" stroke-width="2"/><path d="M5 5L19 19M19 5L5 19" stroke="${color}" stroke-width="1.5" stroke-opacity="0.7"/></svg>`,
                 gear: `<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="5" stroke="${color}" stroke-width="2"/><path d="M12 3V5M12 19V21M3 12H5M19 12H21M5.6 5.6L7 7M17 17L18.4 18.4M18.4 5.6L17 7M7 17L5.6 18.4" stroke="${color}" stroke-width="2" stroke-linecap="round"/></svg>`,
+                motor: `<svg viewBox="0 0 24 24" fill="none"><rect x="4" y="7" width="14" height="10" rx="2" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="2"/><path d="M18 10H21V14H18M8 10V14M12 10V14" stroke="${color}" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+                leaf: `<svg viewBox="0 0 24 24" fill="none"><path d="M5 19C5 11 10 5 19 5C19 14 13 19 5 19Z" fill="${color}" fill-opacity="0.26" stroke="${color}" stroke-width="2" stroke-linejoin="round"/><path d="M5 19L14 10" stroke="${color}" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+                battery: `<svg viewBox="0 0 24 24" fill="none"><rect x="7" y="5" width="10" height="15" rx="2" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="2"/><path d="M10 3H14M10 12H14M12 10V14" stroke="${color}" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+                fan: `<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="${color}" stroke-width="1.8"/><path d="M12 12L12 6A3 3 0 0 1 15 9L12 12ZM12 12L18 12A3 3 0 0 1 15 15L12 12ZM12 12L12 18A3 3 0 0 1 9 15L12 12ZM12 12L6 12A3 3 0 0 1 9 9L12 12Z" fill="${color}" fill-opacity="0.4"/></svg>`,
+                rocket: `<svg viewBox="0 0 24 24" fill="none"><path d="M12 3C15 6 16 10 16 15L12 19L8 15C8 10 9 6 12 3Z" fill="${color}" fill-opacity="0.28" stroke="${color}" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="10" r="1.5" fill="${color}"/><path d="M8 14L5 17M16 14L19 17" stroke="${color}" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+                atom: `<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="2.2" fill="${color}"/><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(35 12 12)" stroke="${color}" stroke-width="1.6"/><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-35 12 12)" stroke="${color}" stroke-width="1.6"/></svg>`,
                 concrete: `<svg viewBox="0 0 24 24" fill="none"><path d="M4 17L12 20L20 17V9L12 6L4 9V17Z" fill="${color}" fill-opacity="0.25" stroke="${color}" stroke-width="2" stroke-linejoin="round"/></svg>`,
                 fluid: `<svg viewBox="0 0 24 24" fill="none"><path d="M12 3C12 3 6 10.2 6 14.5C6 17.8 8.7 20.5 12 20.5C15.3 20.5 18 17.8 18 14.5C18 10.2 12 3 12 3Z" fill="${color}" fill-opacity="0.28" stroke="${color}" stroke-width="2"/></svg>`,
                 pellet: `<svg viewBox="0 0 24 24" fill="none"><circle cx="9" cy="14" r="3.5" fill="${color}" fill-opacity="0.3" stroke="${color}" stroke-width="1.8"/><circle cx="15.5" cy="14" r="3.5" fill="${color}" fill-opacity="0.3" stroke="${color}" stroke-width="1.8"/><circle cx="12" cy="8.5" r="3.5" fill="${color}" fill-opacity="0.3" stroke="${color}" stroke-width="1.8"/></svg>`,
@@ -3322,7 +3437,7 @@
             }
 
             if (box) {
-                box.innerHTML = `<strong style="color:var(--neon-yellow);">⚠ Bitte über die installierte FacMonitoring-Leitstand.exe öffnen</strong>
+                box.innerHTML = `<strong style="color:var(--neon-yellow);">⚠ Bitte über das FacMonitoring Desktop-Symbol starten</strong>
                 <span style="color:var(--text-muted);">Browser blockieren direkte Zugriffe auf AppData-Ordner. Über die EXE funktioniert die Windows-Ordnerwahl ohne Sperre.</span>`;
             }
         }
@@ -3363,7 +3478,8 @@
             sources: []
         };
 
-        let liveMeta = { active_machines: 0, built_machines: 0, prod_power_mw: 0, max_power_mw: 0, storage_containers: 0 };
+        let liveMeta = { active_machines: 0, built_machines: 0, prod_power_mw: 0, max_power_mw: 0, storage_containers: 0, game_phase: 1 };
+        let switchesData = { total: 0, onCount: 0, offCount: 0, standbyMachines: 0, switchedOffMachines: 0, list: [] };
         let sinkData = { sinkCount: 0, coupons: 0, totalPoints: 0, totalPointsStd: 0, totalPointsDna: 0, levelStd: 0, levelDna: 0, pointsPerMin: 0, nextCouponPct: 0, nextCouponRemaining: 1000 };
         let storageData = { totalContainers: 0, emptyContainers: 0, sinkExcludedContainers: 0, totalStoredItems: 0, fullOrAlmostFull: 0, items: [] };
         let mapItemsData = [];
@@ -3463,7 +3579,8 @@
                 logistics: ['Logistik (Züge, Drohnen & LKW)', 'Getrennte Übersicht für Zugnetz, Drohnen und LKW/Traktoren inkl. Strom & Durchsatz'],
                 cloud: ['Cloud / Dimensionsdepot (Mercer-Container)', 'Alle gebauten Uploader auf der Karte, sofort sehen, welches Material liefert oder leer ist'],
                 storage: ['Lager & Vorrat (Container)', 'Alle eingelagerten Materialien, Füllstände & Restzeit bis voll (ohne Schredder-Ausschuss)'],
-                map: ['Fabrik-Karte (Live-Übersicht)', 'Alle gebauten Anlagen, Generatoren, Lager, Miner & Störungen auf der Karte'],
+                map: ['Fabrik-Karte (Live-Übersicht)', 'Alle gebauten Anlagen, Generatoren, Lager, Miner, Erzquellen & Logistik-Routen auf der Karte'],
+                guide: ['Bau-Begleiter (Schritt-für-Schritt & Effizienz)', 'Automatische Empfehlung nach deinem aktuellen Savegame plus fertige Effizienz-Baupläne'],
                 alerts: ['Störungsmelder & Diagnose', 'Maschinen mit 0% Produktion, Pause, Engpass oder fehlendem Brennstoff'],
                 changelog: ['Bau-Verlauf (Autosave-Log)', 'Zusammengefasste Änderungen zwischen Autosaves ohne Fundament-/Band-Spam'],
                 planner: ['Projektplaner (Vorwärts-Rechner)', 'Rohstoff/min eingeben, Rezepte Schritt für Schritt verketten, Schnecken (250%) & Strom berechnen'],
@@ -3482,6 +3599,9 @@
                     if (!mapState.initialized) fitFactoryMap(false);
                     else renderFactoryMap();
                 }, 40);
+            }
+            if (viewName === 'guide' && typeof renderBuildGuide === 'function') {
+                renderBuildGuide();
             }
         }
 
@@ -3861,6 +3981,7 @@
             cx: 0, cy: 0, scale: 0.4,
             filter: 'all',
             showOres: true,
+            showRoutes: true,
             showPowerLines: true,
             showFoundations: true,
             dragging: false, dragStartX: 0, dragStartY: 0, startCx: 0, startCy: 0,
@@ -3891,6 +4012,13 @@
             renderFactoryMap();
         }
 
+        function toggleMapRoutes() {
+            mapState.showRoutes = !mapState.showRoutes;
+            const b = document.getElementById('btnToggleMapRoutes');
+            if (b) b.classList.toggle('active', mapState.showRoutes);
+            renderFactoryMap();
+        }
+
         // Topographische Vektor-Weltkarte (Satisfactory Koordinaten in Metern: X -3250..4250, Y -3750..3750)
         const SAT_CONTINENT_POLY = [
             [-2800, -1400], [-2600, -2300], [-1900, -2700], [-900, -2800], [-200, -3200],
@@ -3915,7 +4043,7 @@
         function getFilteredMapItems() {
             const list = Array.isArray(mapItemsData) ? mapItemsData : [];
             if (mapState.filter === 'all') return list;
-            if (mapState.filter === 'fault') return list.filter(it => it.ok === false);
+            if (mapState.filter === 'fault') return list.filter(it => it.ok === false && !it.off);
             return list.filter(it => it.cat === mapState.filter);
         }
 
@@ -4196,24 +4324,30 @@
                 }
             }
 
-            // 5a. Zugstrecken (leuchtend orange/weiße Schienen-Routen)
-            if (Array.isArray(mapLinesData) && mapLinesData.length) {
-                ctx.save();
-                ctx.strokeStyle = 'rgba(255, 140, 36, 0.92)';
-                ctx.lineWidth = Math.max(2.2, Math.min(5.5, mapState.scale * 2.2));
-                ctx.lineCap = 'round';
-                ctx.beginPath();
-                for (let i = 0; i < mapLinesData.length; i++) {
-                    const ln = mapLinesData[i];
-                    if (ln[4] !== 'r') continue;
-                    const x1 = toSX(ln[0]), y1 = toSY(ln[1]);
-                    const x2 = toSX(ln[2]), y2 = toSY(ln[3]);
-                    if ((x1 < -30 && x2 < -30) || (x1 > w + 30 && x2 > w + 30) || (y1 < -30 && y2 < -30) || (y1 > h + 30 && y2 > h + 30)) continue;
-                    ctx.moveTo(x1, y1);
-                    ctx.lineTo(x2, y2);
-                }
-                ctx.stroke();
-                ctx.restore();
+            // 5a. Logistik-Routen (Zugschienen orange, LKW/Traktor cyan gestrichelt, Drohnen violett gestrichelt)
+            if (mapState.showRoutes && Array.isArray(mapLinesData) && mapLinesData.length) {
+                const drawRouteLayer = (typeCode, strokeStyle, lw, dashArr) => {
+                    ctx.save();
+                    ctx.strokeStyle = strokeStyle;
+                    ctx.lineWidth = lw;
+                    ctx.lineCap = 'round';
+                    if (dashArr) ctx.setLineDash(dashArr);
+                    ctx.beginPath();
+                    for (let i = 0; i < mapLinesData.length; i++) {
+                        const ln = mapLinesData[i];
+                        if (ln[4] !== typeCode) continue;
+                        const x1 = toSX(ln[0]), y1 = toSY(ln[1]);
+                        const x2 = toSX(ln[2]), y2 = toSY(ln[3]);
+                        if ((x1 < -30 && x2 < -30) || (x1 > w + 30 && x2 > w + 30) || (y1 < -30 && y2 < -30) || (y1 > h + 30 && y2 > h + 30)) continue;
+                        ctx.moveTo(x1, y1);
+                        ctx.lineTo(x2, y2);
+                    }
+                    ctx.stroke();
+                    ctx.restore();
+                };
+                drawRouteLayer('r', 'rgba(255, 140, 36, 0.92)', Math.max(2.2, Math.min(5.5, mapState.scale * 2.2)), null);
+                drawRouteLayer('t', 'rgba(34, 211, 238, 0.85)', Math.max(1.8, Math.min(3.8, mapState.scale * 1.4)), [6, 5]);
+                drawRouteLayer('d', 'rgba(192, 132, 252, 0.88)', Math.max(1.8, Math.min(3.5, mapState.scale * 1.3)), [10, 6]);
             }
 
             // 5b. Stromleitungen (gelbe Verbindungslinien zwischen Masten, Generatoren & Maschinen)
@@ -4245,7 +4379,7 @@
                 if (sx < -25 || sx > w + 25 || sy < -25 || sy > h + 25) continue;
                 const st = MAP_CAT_STYLES[it.cat] || { color: '#94a3b8', r: 4.5 };
                 const r = Math.max(3.5, Math.min(12, st.r * (0.75 + Math.min(1.2, mapState.scale * 0.45))));
-                const col = it.ok === false ? '#ff3355' : st.color;
+                const col = it.off ? '#64748b' : (it.ok === false ? '#ff3355' : st.color);
 
                 ctx.fillStyle = col;
                 ctx.strokeStyle = 'rgba(7, 11, 18, 0.85)';
@@ -4285,8 +4419,8 @@
                     ctx.strokeRect(sx - r, sy - r, r * 2, r * 2);
                 }
 
-                // Störungs-Ring (rot) oder HUB-Ring (cyan)
-                if (it.ok === false || it.cat === 'hub') {
+                // Störungs-Ring (rot, nicht bei Ausgeschaltet) oder HUB-Ring (cyan)
+                if ((it.ok === false && !it.off) || it.cat === 'hub') {
                     ctx.beginPath();
                     ctx.arc(sx, sy, r + 4.5, 0, Math.PI * 2);
                     ctx.strokeStyle = it.ok === false ? 'rgba(255, 51, 85, 0.9)' : 'rgba(0, 240, 255, 0.9)';
@@ -4303,8 +4437,13 @@
 
             const comp = document.getElementById('mapCompassInfo');
             if (comp) {
-                const lCnt = Array.isArray(mapLinesData) ? mapLinesData.length : 0;
-                comp.innerText = `N ↑ · ${items.length} Gebäude · ${lCnt} Stromkabel · Raster: ${step} m`;
+                const lines = Array.isArray(mapLinesData) ? mapLinesData : [];
+                const pCnt = lines.filter(l => l[4] === 'p').length;
+                const rCnt = lines.filter(l => l[4] === 'r').length;
+                const tCnt = lines.filter(l => l[4] === 't').length;
+                const dCnt = lines.filter(l => l[4] === 'd').length;
+                const rTxt = (rCnt || tCnt || dCnt) ? ` · Zug:${rCnt} LKW:${tCnt} Drohnen:${dCnt}` : '';
+                comp.innerText = `N ↑ · ${items.length} Gebäude · ${pCnt} Kabel${rTxt} · Raster: ${step} m`;
             }
         }
 
@@ -4388,7 +4527,7 @@
                 }
 
                 return `<tr>
-                    <td><strong>${escapeHtml(it.item)}</strong></td>
+                    <td><span class="item-title-wrap">${getItemIcon(it.item)}<strong>${escapeHtml(it.item)}</strong></span></td>
                     <td><span class="badge-loc">${escapeHtml(cLabel)}</span></td>
                     <td>
                         <div style="display:flex; align-items:center; gap:8px;">
@@ -4462,9 +4601,10 @@
                 if (!searchLn || p.item.toLowerCase().includes(searchLn) || p.dept.toLowerCase().includes(searchLn) || p.machine.toLowerCase().includes(searchLn)) {
                     visibleLineRows++;
                     const tr = document.createElement('tr');
+                    const inactiveHtml = (!p.issue && p.inactiveLabel) ? ` <span class="badge-loc" style="margin-left:4px; opacity:0.85;">⏸ ${escapeHtml(p.inactiveLabel)}</span>` : '';
                     tr.innerHTML = `
                         <td><span class="badge-loc">${escapeHtml(p.dept)}</span></td>
-                        <td><span class="item-title-wrap">${getItemIcon(p.item)}<strong>${escapeHtml(p.item)}</strong>${p.issue ? ' <span class="badge-crit" style="margin-left:4px;">⚠ ' + escapeHtml(p.issue) + '</span>' : ''}</span></td>
+                        <td><span class="item-title-wrap">${getItemIcon(p.item)}<strong>${escapeHtml(p.item)}</strong>${p.issue ? ' <span class="badge-crit" style="margin-left:4px;">⚠ ' + escapeHtml(p.issue) + '</span>' : ''}${inactiveHtml}</span></td>
                         <td>${p.count}x ${escapeHtml(p.machine)} <span style="color:var(--text-muted); font-size:0.72rem;">(${p.rate} ${escapeHtml(p.unit)}${p.powerMW ? ' · ⚡ ' + Math.round(p.powerMW).toLocaleString('de-DE') + ' MW' : ''})</span></td>
                         <td class="output-val">+${totalOutput.toLocaleString('de-DE')} ${escapeHtml(p.unit)}${(maxOutputVal > totalOutput + 0.05) ? ` <span style="color:var(--text-muted); font-size:0.68rem;">(Max: ${maxOutputVal.toLocaleString('de-DE')})</span>` : ''}</td>
                         <td>${formatSurplusBadge(surplus)}</td>
@@ -4495,9 +4635,14 @@
             const builtTotal = (liveMeta && liveMeta.built_machines >= totalMachines) ? liveMeta.built_machines : totalMachines;
             const runningTotal = (liveMeta && typeof liveMeta.active_machines === 'number' && liveMeta.built_machines > 0) ? liveMeta.active_machines : activeMachines;
             const prodPowerTotal = (liveMeta && liveMeta.prod_power_mw > 0) ? Math.round(liveMeta.prod_power_mw) : Math.round(productions.reduce((s, p) => s + (Number(p.powerMW) || 0), 0));
+            const swOffTotal = (Number(switchesData.standbyMachines) || 0) + (Number(switchesData.switchedOffMachines) || 0);
+            const swChipHtml = (swOffTotal > 0 || (switchesData.total || 0) > 0)
+                ? `<span class="kpi-chip" style="cursor:pointer; border-color:rgba(148,163,184,0.45);" onclick="openSwitchesModal()" title="Klicken für Stromschalter & abgeschaltete / Standby-Anlagen">🔌 ${swOffTotal > 0 ? `Aus/Standby: <strong>${swOffTotal}</strong>` : `Schalter: <strong>${switchesData.onCount}/${switchesData.total}</strong>`}</span>`
+                : '';
             document.getElementById('kpiProdStats').innerHTML = `
                 <span class="kpi-chip prod-chip">Linien: <strong>${productions.length}</strong></span>
                 <span class="kpi-chip prod-chip" title="Tatsächlich laufende Maschinen von allen gebauten Produktionsmaschinen">Aktiv: <strong>${runningTotal} / ${builtTotal}</strong></span>
+                ${swChipHtml}
                 ${prodPowerTotal > 0 ? `<span class="kpi-chip power-chip">⚡ <strong>${prodPowerTotal.toLocaleString('de-DE')} MW</strong></span>` : ''}
             `;
 
@@ -4966,6 +5111,44 @@
                         </div>
                     </div>
                 `).join('');
+            }
+            document.getElementById('modalItemFooter').innerHTML = `<button class="btn-primary-cyan" onclick="closeItemDetailModal()">Schließen</button>`;
+            document.getElementById('itemDetailBackdrop').classList.add('open');
+        }
+
+        // ================= STROMSCHALTER & STANDBY-POPUP =================
+        function openSwitchesModal() {
+            const modalEl = document.getElementById('itemDetailModal');
+            modalEl.className = 'detail-modal';
+            document.getElementById('modalItemIcon').innerHTML = '';
+            const sw = switchesData || { total: 0, onCount: 0, offCount: 0, standbyMachines: 0, switchedOffMachines: 0, list: [] };
+            document.getElementById('modalItemTitle').innerText = `🔌 Stromschalter & abgeschaltete Anlagen (${sw.total})`;
+            document.getElementById('modalItemSub').innerText = `${sw.onCount} EIN · ${sw.offCount} AUS · ${sw.switchedOffMachines} Maschinen per Schalter aus · ${sw.standbyMachines} auf Standby (keine Störung)`;
+            const bodyEl = document.getElementById('modalItemBody');
+            const list = Array.isArray(sw.list) ? sw.list : [];
+            if (!list.length && sw.standbyMachines === 0 && sw.switchedOffMachines === 0) {
+                bodyEl.innerHTML = '<div class="empty-state">Noch keine Stromschalter gebaut und keine Maschinen manuell abgeschaltet.</div>';
+            } else {
+                const inactiveRows = productions.filter(p => (p.inactiveCount || 0) > 0).map(p => `
+                    <div class="modal-machine-item">
+                        <div>
+                            <span class="item-title-wrap">${getItemIcon(p.item)}<strong>${escapeHtml(p.item)}</strong></span>
+                            <div style="font-size:0.7rem; color:var(--text-muted);">📍 ${escapeHtml(p.dept)} · ${escapeHtml(p.machine)}</div>
+                        </div>
+                        <span class="badge-loc">⏸ ${escapeHtml(p.inactiveLabel || (p.inactiveCount + '× aus'))}</span>
+                    </div>
+                `).join('');
+                const switchRows = list.map(s => `
+                    <div class="modal-machine-item">
+                        <div>
+                            <strong>${s.isPriority ? '🛡 ' : '🔌 '}${escapeHtml(s.name)}</strong>${s.isPriority && s.priority > 0 ? ` <span class="badge-loc">Prio ${s.priority}</span>` : ''}
+                            <div style="font-size:0.7rem; color:var(--neon-cyan);">📍 ${escapeHtml(s.loc)}</div>
+                        </div>
+                        <span class="${s.on ? 'badge-ok' : 'badge-loc'}" style="${s.on ? '' : 'opacity:0.8;'}">${s.on ? '✓ EIN' : '⏸ AUS'}</span>
+                    </div>
+                `).join('');
+                bodyEl.innerHTML = (inactiveRows ? `<div class="modal-section-title">⏸ Bewusst abgeschaltete / pausierte Linien</div>${inactiveRows}` : '')
+                    + (switchRows ? `<div class="modal-section-title" style="margin-top:8px;">🔌 Gefundene Stromschalter (${list.length})</div>${switchRows}` : '');
             }
             document.getElementById('modalItemFooter').innerHTML = `<button class="btn-primary-cyan" onclick="closeItemDetailModal()">Schließen</button>`;
             document.getElementById('itemDetailBackdrop').classList.add('open');
@@ -5821,6 +6004,394 @@
             switchView('notes');
         }
 
+        // ================= BAU-BEGLEITER (SCHRITT-FÜR-SCHRITT COACH & EFFIZIENZ-BAUPLÄNE) =================
+        function switchGuideTab(tabName) {
+            document.querySelectorAll('#view-guide .subtab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('#view-guide .subtab-panel').forEach(p => p.classList.remove('active'));
+            const btn = document.getElementById('guide-tab-btn-' + tabName);
+            const pan = document.getElementById('guide-tab-' + tabName);
+            if (btn) btn.classList.add('active');
+            if (pan) pan.classList.add('active');
+        }
+
+        function loadGuidePresetIntoPlanner(startItem, startRate, stepConfigs) {
+            const sel = document.getElementById('planStartItem');
+            const rateEl = document.getElementById('planStartRate');
+            if (sel && Array.from(sel.options).some(o => o.value === startItem)) {
+                sel.value = startItem;
+            }
+            if (rateEl) rateEl.value = startRate;
+            plannerSteps = stepConfigs.map(s => ({ recipeId: s.recipeId, clock: s.clock || 100, sloop: Boolean(s.sloop) }));
+            renderPlanner();
+            switchView('planner');
+        }
+
+        const GUIDE_STAGES = [
+            {
+                id: 's1', stageNum: 1, title: 'Stufe 1: Saubere Grundversorgung (Tier 1-2)',
+                subtitle: 'Erste automatisierte Basis ohne Durcheinander',
+                goals: [
+                    {
+                        id: 'g_concrete', label: 'Beton (Fundamente)', target: 15, unit: '/ min',
+                        match: ['Beton', 'Beton (Nass)'],
+                        needMW: 10, startItem: 'Kalkstein', startRate: 45, preset: [{ recipeId: 'concrete', clock: 100 }],
+                        tip: 'Immer zuerst reichlich Beton automatisieren, damit du direkt auf 8x8 m Fundamenten sauber bauen kannst.',
+                        steps: ['1. Miner Mk.1 auf Kalkstein stellen (45-60/min)', '2. 1x Konstruktor mit Rezept Beton anschließen (15/min)', '3. Ausgang in einen Lagercontainer Mk.1 leiten']
+                    },
+                    {
+                        id: 'g_plates', label: 'Eisenplatten & Eisenstangen', target: 30, unit: '/ min',
+                        match: ['Eisenplatten', 'Eisenstangen'],
+                        needMW: 22, startItem: 'Eisenerz', startRate: 60, preset: [{ recipeId: 'ingot_iron', clock: 100 }, { recipeId: 'iron_plate', clock: 100 }],
+                        tip: 'Sauber trennen: 1x Schmelzer + 1,5 Konstruktoren für Platten (30 Erz) und 1x Schmelzer + 2 Konstruktoren für Stangen (30 Erz).',
+                        steps: ['1. Miner Mk.1 auf Eisenerz (60/min) teilen auf 2x Schmelzöfen', '2. Linie A: Konstruktoren auf Eisenplatten (20-30/min)', '3. Linie B: Konstruktoren auf Eisenstangen (15-30/min)', '4. Beides in getrennte Lagercontainer führen']
+                    },
+                    {
+                        id: 'g_wire_cable', label: 'Draht & Kabel', target: 30, unit: '/ min',
+                        match: ['Draht', 'Kabel'],
+                        needMW: 18, startItem: 'Kupfererz', startRate: 30, preset: [{ recipeId: 'ingot_copper', clock: 100 }, { recipeId: 'wire', clock: 100 }],
+                        tip: 'Kupfer brauchst du ständig für Strommasten und Kabel. Mit 1x Schmelzer (30/min) deckst du den ganzen Start ab.',
+                        steps: ['1. Miner Mk.1 auf Kupfererz mit 1x Schmelzofen (30 Barren/min)', '2. 2x Konstruktoren auf Draht (60/min)', '3. Splitter: ein Teil ins Draht-Lager, Rest zu 1x Kabel-Konstruktor']
+                    }
+                ]
+            },
+            {
+                id: 's2', stageNum: 2, title: 'Stufe 2: Fester Biotreibstoff & Lift Phase 1',
+                subtitle: 'Mehr Brenndauer plus erste Manufaktur-Teile',
+                goals: [
+                    {
+                        id: 'g_rip', label: 'Verstärkte Eisenplatten', target: 5, unit: '/ min',
+                        match: ['Verstärkte Eisenplatten'],
+                        needMW: 38, startItem: 'Eisenerz', startRate: 60, preset: [{ recipeId: 'ingot_iron', clock: 100 }, { recipeId: 'iron_plate', clock: 100 }, { recipeId: 'rip', clock: 100 }],
+                        tip: 'Die perfekte Start-Rechnung: 60 Eisenerz -> 30 Platten + 30 Stangen -> Schrauben -> 1x Manufaktur für 5 Verstärkte Eisenplatten/min.',
+                        steps: ['1. 2x Schmelzöfen (60 Eisenbarren/min)', '2. 1,5x Konstruktor Platten (30/min) + 1x Stangen + 1,5x Schrauben (60/min)', '3. In 1x Manufaktur zusammenführen = 5 Verstärkte Eisenplatten/min']
+                    },
+                    {
+                        id: 'g_rotor', label: 'Rotor & Intelligente Beschichtung', target: 2, unit: '/ min',
+                        match: ['Rotor', 'Intelligente Beschichtung'],
+                        needMW: 40, startItem: 'Eisenerz', startRate: 90, preset: [{ recipeId: 'ingot_iron', clock: 100 }, { recipeId: 'iron_rod', clock: 100 }, { recipeId: 'rotor', clock: 100 }, { recipeId: 'smart_plating', clock: 100 }],
+                        tip: 'Für Phase 1 brauchst du nur 50x Intelligente Beschichtung. Eine einzelne Manufaktur (2/min) ist in 25 Minuten fertig!',
+                        steps: ['1. 1x Manufaktur Rotor bauen (4/min)', '2. 1x Manufaktur Intelligente Beschichtung direkt daneben', '3. Mit Verstärkten Eisenplatten & Rotoren füttern -> Weltraumlift Phase 1 fertig']
+                    }
+                ]
+            },
+            {
+                id: 's3', stageNum: 3, title: 'Stufe 3: Vollautomatische Kohlekraft (600 MW)',
+                subtitle: 'Endlich nie wieder Biomasse nachfüllen!',
+                goals: [
+                    {
+                        id: 'g_coal_power', label: 'Kohlekraftwerk (mind. 300 MW)', target: 300, unit: 'MW',
+                        isPower: true,
+                        needMW: 60, startItem: 'Kohle', startRate: 120, preset: [{ recipeId: 'ingot_steel', clock: 100 }],
+                        tip: 'Der Klassiker: 3x Wasser-Extraktor + 8x Kohlekraftwerke ergibt saubere 600 MW Dauerstrom ohne Handarbeit.',
+                        steps: ['1. Miner auf Kohle nah am Wasser (120 Kohle/min für 8 Kraftwerke)', '2. 3x Wasser-Extraktoren (360 m³/min) über 2 Rohre anschließen', '3. Wasserpumpen kurz mit 1-2 Biomasse-Brennern anwerfen -> 600 MW laufen stabil!']
+                    }
+                ]
+            },
+            {
+                id: 's4', stageNum: 4, title: 'Stufe 4: Stahl, Motoren & Förderband Mk.3',
+                subtitle: 'Schnelle 270er Bänder + Phase 2 Vorbereitung',
+                goals: [
+                    {
+                        id: 'g_steel', label: 'Stahlträger & Stahlrohre', target: 15, unit: '/ min',
+                        match: ['Stahlträger', 'Stahlrohre'],
+                        needMW: 70, startItem: 'Kohle', startRate: 120, preset: [{ recipeId: 'ingot_steel', clock: 100 }, { recipeId: 'steel_beam', clock: 100 }],
+                        tip: 'Mit Stahlträgern schaltest du Mk.3 Bänder (270/min) frei. Erst dann machen größere Fabriken richtig Spaß!',
+                        steps: ['1. 120 Kohle + 120 Eisenerz in 3x Gießereien = 135 Stahlbarren/min', '2. 1x Konstruktor Stahlträger (15/min) + 2x Konstruktor Stahlrohre (40/min)', '3. Stahlträger direkt ins persönliche Lager & Cloud-Depot schicken']
+                    },
+                    {
+                        id: 'g_motor', label: 'Modulare Rahmen & Motoren', target: 2, unit: '/ min',
+                        match: ['Modulare Rahmen', 'Motor'],
+                        needMW: 55, startItem: 'Kohle', startRate: 120, preset: [{ recipeId: 'ingot_steel', clock: 100 }, { recipeId: 'steel_pipe', clock: 100 }, { recipeId: 'stator', clock: 100 }, { recipeId: 'motor', clock: 100 }],
+                        tip: 'Stahlrohre + Draht -> Stator. Zusammen mit Rotor entsteht dein erstes sauberes Motoren-Werk (5/min).',
+                        steps: ['1. 1x Manufaktur Stator (5/min) + 1x Manufaktur Rotor (5/min)', '2. Beide Ausgänge in 1x Manufaktur Motor (5/min)', '3. Parallel Modulare Rahmen (4-6/min) auf Lager legen']
+                    }
+                ]
+            },
+            {
+                id: 's5', stageNum: 5, title: 'Stufe 5: Öl-Industrie, Kunststoff & Treibstoff',
+                subtitle: 'Tier 5-6: Riesige Strom-Sprünge & Plastik/Gummi',
+                goals: [
+                    {
+                        id: 'g_plastic', label: 'Kunststoff & Gummi', target: 20, unit: '/ min',
+                        match: ['Kunststoff', 'Kunststoff (Rest)', 'Gummi', 'Gummi (Rest)'],
+                        needMW: 120, startItem: 'Rohöl', startRate: 120, preset: [{ recipeId: 'plastic', clock: 100 }],
+                        tip: 'Immer das Nebenprodukt (Schweröl-Rückstand) sofort zu Rest-Treibstoff oder Petrolkoks verarbeiten, sonst steht deine Öl-Fabrik still!',
+                        steps: ['1. Öl-Extraktor auf 120 m³/min stellen', '2. 2x Raffinerien Kunststoff + 2x Raffinerien Gummi bauen', '3. Schweröl-Rückstand in Treibstoff-Raffinerie + Treibstoff-Generator verbrennen']
+                    },
+                    {
+                        id: 'g_fuel_power', label: 'Treibstoff-Kraftwerk (mind. 1.500 MW)', target: 1500, unit: 'MW',
+                        isPower: true,
+                        needMW: 180, startItem: 'Rohöl', startRate: 300, preset: [{ recipeId: 'alt_heavy_oil_residue', clock: 100 }, { recipeId: 'alt_diluted_fuel', clock: 100 }],
+                        tip: 'Ein einziger reiner Öl-Knoten (300 m³/min) ergibt mit Verdünntem Treibstoff bis zu 10.000 MW sauberen Strom!',
+                        steps: ['1. 300 Rohöl in 5x Raffinerien (Treibstoff oder Schweröl-Rückstand)', '2. Bei Bedarf Schweröl mit Wasser zu Treibstoff veredeln', '3. Je 20 m³/min Treibstoff versorgen 1x Treibstoff-Generator (250 MW)']
+                    }
+                ]
+            },
+            {
+                id: 's6', stageNum: 6, title: 'Stufe 6: Computer, Schwere Rahmen & Zugnetz',
+                subtitle: 'Tier 6-7: Große Fabriken über die Karte verbinden',
+                goals: [
+                    {
+                        id: 'g_computer', label: 'Platinen & Computer', target: 2.5, unit: '/ min',
+                        match: ['Platinen', 'Computer', 'Computer (Alt.)'],
+                        needMW: 95, startItem: 'Rohöl', startRate: 120, preset: [{ recipeId: 'plastic', clock: 100 }, { recipeId: 'circuit_board', clock: 100 }, { recipeId: 'computer', clock: 100 }],
+                        tip: 'Sobald du Computer und Schweres Modul-Rahmen-Werk stehen hast, kannst du Züge, Drohnen und bald Aluminium problemlos automatisieren.',
+                        steps: ['1. Platinen aus Kunststoff + Kupferblech (oder Quarzsand-Alt.)', '2. 1x Fabrikator Computer (2,5/min) an Platinen, Kabel & Kunststoff', '3. Ergebnis in Lager + Dimensionsdepot leiten']
+                    },
+                    {
+                        id: 'g_hmf', label: 'Schwere Modulare Rahmen', target: 2, unit: '/ min',
+                        match: ['Schwere Modulare Rahmen', 'Schwere Modulare Rahmen (Alt.)'],
+                        needMW: 140, startItem: 'Kohle', startRate: 240, preset: [{ recipeId: 'ingot_steel', clock: 100 }, { recipeId: 'steel_pipe', clock: 100 }, { recipeId: 'heavy_modular_frame', clock: 100 }],
+                        tip: 'Mit den Alternativrezepten "Versteifter Rahmen" + "Schwerer ummantelter Rahmen" sparst du dir zehntausende Schrauben!',
+                        steps: ['1. Modulare Rahmen + Stahlbetonträger + Stahlrohre zentral bündeln', '2. 1-2x Fabrikatoren für 2-4 Schwere Modulare Rahmen/min anschließen', '3. Per Zug oder Cloud-Depot in die Hauptbasis liefern']
+                    }
+                ]
+            },
+            {
+                id: 's7', stageNum: 7, title: 'Stufe 7: Aluminium & High-Tech (Tier 7-8)',
+                subtitle: 'Bauxit-Schleifen & Mk.5 Bänder (780/min)',
+                goals: [
+                    {
+                        id: 'g_alu', label: 'Aluminiumbarren & Alclad-Blech', target: 60, unit: '/ min',
+                        match: ['Aluminiumbarren', 'Aluminiumbarren (Rein)', 'Alclad-Aluminiumblech'],
+                        needMW: 160, startItem: 'Bauxit', startRate: 240, preset: [{ recipeId: 'alumina_solution', clock: 100 }, { recipeId: 'aluminum_scrap', clock: 100 }, { recipeId: 'ingot_aluminum', clock: 100 }],
+                        tip: 'Wichtigster Profi-Trick: Das Rücklauf-Wasser vom Aluminiumschrott zuerst über ein Ventil einspeisen (oder zu nassem Beton vernichten), dann blockiert die Leitung nie!',
+                        steps: ['1. Bauxit + Wasser -> Aluminiumoxidlösung', '2. Lösung + Kohle -> Aluminiumschrott + Rücklauf-Wasser', '3. Schrott + Quarzsand -> Aluminiumbarren (Gießerei) -> Alclad-Blech (Mk.5 Band!)']
+                    },
+                    {
+                        id: 'g_supercomp', label: 'Supercomputer & Funksteuereinheit', target: 1, unit: '/ min',
+                        match: ['Supercomputer', 'Funksteuereinheit'],
+                        needMW: 180, startItem: 'Cateriumerz', startRate: 120, preset: [{ recipeId: 'ingot_caterium', clock: 100 }, { recipeId: 'quickwire', clock: 100 }, { recipeId: 'ai_limiter', clock: 100 }],
+                        tip: 'Ab hier lohnt sich für weit entfernte Ressourcen (Bauxit, Quarz, Schwefel) ein eigenes kleines Drohnen- oder Zugnetz.',
+                        steps: ['1. KI-Begrenzer & High-Speed-Anschlüsse aus Turbodraht bauen', '2. 1x Fabrikator Supercomputer + 1x Funksteuereinheit', '3. Direkt per Drohne oder Zug an deinen Weltraumlift anschließen']
+                    }
+                ]
+            },
+            {
+                id: 's8', stageNum: 8, title: 'Stufe 8: Großkraftwerke & Endgame (Tier 9)',
+                subtitle: 'Für riesige Mega-Fabriken ohne Limits',
+                goals: [
+                    {
+                        id: 'g_mega_power', label: 'Mega-Stromnetz (mind. 10.000 MW)', target: 10000, unit: 'MW',
+                        isPower: true,
+                        needMW: 450, startItem: 'Rohöl', startRate: 600, preset: [{ recipeId: 'alt_heavy_oil_residue', clock: 100 }, { recipeId: 'alt_diluted_fuel', clock: 100 }, { recipeId: 'turbofuel', clock: 100 }],
+                        tip: 'Mit Nitro-Raketentreibstoff aus 1x reinem Öl-Knoten (600 m³) + Kohle/Schwefel/Stickstoff baust du direkt über 35.000 MW!',
+                        steps: ['1. Nitro-Raketentreibstoff-Mixer im Projektplaner vorrechnen lassen', '2. Stromschalter für jede Fabrik-Abteilung setzen (Sicherheit bei Umbauten)', '3. Phase 4 & 5 Projektteile parallel laufen lassen']
+                    }
+                ]
+            }
+        ];
+
+        const MEGA_BLUEPRINTS = [
+            {
+                title: '🔧 Sauberes Starter-Eisenwerk',
+                tier: 'Tier 1-2 · Klein & ordentlich',
+                output: '20 Eisenplatten + 30 Stangen + 5 Verst. Platten/min',
+                powerMW: 45,
+                startItem: 'Eisenerz', startRate: 120,
+                preset: [{ recipeId: 'ingot_iron', clock: 100 }, { recipeId: 'iron_plate', clock: 100 }, { recipeId: 'rip', clock: 100 }],
+                steps: [
+                    '1x Normales Eisenerz (120/min mit Mk.2 Band) auf 4x Schmelzöfen verteilen',
+                    'Linie A (60 Barren): 2x Konstruktor Platten (40/min, 10 frei ins Lager)',
+                    'Linie B (60 Barren): 4x Konstruktor Stangen -> 15 Stangen frei + 1,5x Schrauben -> 1x Manufaktur Verstärkte Platten',
+                    'Tipp: Alles auf eine gemeinsame 5x7 Beton-Plattform bauen!'
+                ]
+            },
+            {
+                title: '⚡ 600-MW-Kohlekraftwerk (8:3 Perfekt)',
+                tier: 'Tier 3 · Endlos-Basisstrom',
+                output: '+600 MW Dauerstrom',
+                powerMW: 60,
+                startItem: 'Kohle', startRate: 120,
+                preset: [{ recipeId: 'ingot_steel', clock: 100 }],
+                steps: [
+                    '120 Kohle/min (1x normaler Knoten Mk.2 oder 2x unrein) über 1 Splitter-Reihe zu 8x Kohlekraftwerken',
+                    '3x Wasser-Extraktoren (je 120 m³ = 360 m³) über ein Mk.1 Rohr (max 300) von BEIDEN Seiten einspeisen',
+                    'Kohle & Wasser erst voll laufen lassen, dann erst ans Hauptnetz anklemmen'
+                ]
+            },
+            {
+                title: '🔩 Kompakt-Stahl & Modulare Rahmen',
+                tier: 'Tier 4 · Mk.3 Bänder & Motoren',
+                output: '15 Träger + 40 Rohre + 5 Motoren/min',
+                powerMW: 140,
+                startItem: 'Kohle', startRate: 240,
+                preset: [{ recipeId: 'ingot_steel', clock: 100 }, { recipeId: 'steel_pipe', clock: 100 }, { recipeId: 'stator', clock: 100 }, { recipeId: 'motor', clock: 100 }],
+                steps: [
+                    '240 Kohle + 240 Eisenerz in 6x Gießereien = 270 Stahlbarren/min (passt exakt auf 1x Mk.3 Band!)',
+                    '1x Konstruktor Stahlträger (60 Barren -> 15 Träger/min) fürs Lager',
+                    '4x Konstruktoren Stahlrohre (120 Barren -> 80 Rohre/min) -> 50 fürs Lager + 30 für 2x Stator -> Motoren'
+                ]
+            },
+            {
+                title: '🛢 2.500-MW-Öl, Plastik & Gummi-Hub',
+                tier: 'Tier 5-6 · Riesiger Fortschritt',
+                output: '+2.500 MW + 60 Kunststoff + 60 Gummi/min',
+                powerMW: 260,
+                startItem: 'Rohöl', startRate: 300,
+                preset: [{ recipeId: 'plastic', clock: 100 }, { recipeId: 'circuit_board', clock: 100 }, { recipeId: 'computer', clock: 100 }],
+                steps: [
+                    '300 m³/min Rohöl an einer Küste abbauen',
+                    '3x Raffinerien Kunststoff (60/min) + 3x Raffinerien Gummi (60/min)',
+                    'Die entstehenden 90 m³/min Schweröl-Rückstand in 2x Rest-Treibstoff-Raffinerien + Wasser oder Verdünnten Treibstoff geben -> 10x Treibstoff-Generatoren!'
+                ]
+            },
+            {
+                title: '💻 Aluminium- & Elektronik-Zentrum',
+                tier: 'Tier 7-8 · Mk.5 Bänder & Supercomputer',
+                output: '180 Alu-Barren + 5 Supercomputer/min',
+                powerMW: 380,
+                startItem: 'Bauxit', startRate: 240,
+                preset: [{ recipeId: 'alumina_solution', clock: 100 }, { recipeId: 'aluminum_scrap', clock: 100 }, { recipeId: 'ingot_aluminum', clock: 100 }, { recipeId: 'alclad_aluminum_sheet', clock: 100 }],
+                steps: [
+                    '240 Bauxit + 360 Wasser in 2x Raffinerien Aluminiumoxidlösung (240 m³)',
+                    'Mit 120 Kohle zu 360 Aluminiumschrott + 120 Wasser (Rücklauf sauber per Ventil priorisieren!)',
+                    'Schrott in 4x Gießereien mit Quarzsand -> 240 Alu-Barren -> Alclad-Bleche & Gehäuse'
+                ]
+            },
+            {
+                title: '🚀 15.000-MW-Raketentreibstoff Megakraftwerk',
+                tier: 'Tier 8-9 · Endgame ohne Stromsorgen',
+                output: '+15.000 MW (60 Generatoren)',
+                powerMW: 480,
+                startItem: 'Rohöl', startRate: 300,
+                preset: [{ recipeId: 'alt_heavy_oil_residue', clock: 100 }, { recipeId: 'alt_diluted_fuel', clock: 100 }, { recipeId: 'turbofuel', clock: 100 }, { recipeId: 'rocket_fuel', clock: 100 }],
+                steps: [
+                    '300 Rohöl -> Schweröl-Rückstand -> mit Verdünntem Treibstoff massiv vermehren',
+                    'Mit Stickstoff, Schwefel & Kohle im Mixer zu 250-600 m³/min Raketentreibstoff veredeln',
+                    'Als Gas in beliebig hohe Generator-Türme leiten (keine Pumpen für Gas nötig!) -> sofort 15.000 bis 35.000 MW!'
+                ]
+            }
+        ];
+
+        function sumProductionByNames(namesList) {
+            const set = new Set(namesList || []);
+            let total = 0;
+            productions.forEach(p => {
+                if (set.has(p.item)) total += (Number(p.actualOutput) || Number(p.maxOutput) || 0);
+            });
+            return Math.round(total * 10) / 10;
+        }
+
+        function renderBuildGuide() {
+            const heroEl = document.getElementById('guideNextStepCard');
+            const listEl = document.getElementById('guideStagesList');
+            const megaEl = document.getElementById('guideMegaList');
+            const badge = document.getElementById('badge-guide');
+            const hdrEl = document.getElementById('guideStageHeader');
+            if (!heroEl || !listEl) return;
+
+            const capMW = Number(powerData.totalMW) || 0;
+            const maxUsedMW = Number(powerData.maxUsageMW) || 0;
+            const freeHeadroomMW = Math.round(Math.max(0, capMW - maxUsedMW));
+            const gamePhase = (liveMeta && liveMeta.game_phase) ? Number(liveMeta.game_phase) : 1;
+
+            let currentStage = GUIDE_STAGES[0];
+            let nextGoal = null;
+            let totalGoals = 0;
+            let doneGoals = 0;
+
+            const stagesHtml = GUIDE_STAGES.map(st => {
+                let stageDoneCount = 0;
+                const goalsHtml = st.goals.map(g => {
+                    totalGoals++;
+                    const currVal = g.isPower ? capMW : sumProductionByNames(g.match);
+                    const isDone = currVal >= g.target;
+                    if (isDone) {
+                        doneGoals++;
+                        stageDoneCount++;
+                    } else if (!nextGoal) {
+                        nextGoal = { stage: st, goal: g, currVal: currVal };
+                        currentStage = st;
+                    }
+                    const statBadge = isDone
+                        ? `<span class="badge-ok">✓ ${currVal.toLocaleString('de-DE')} ${g.unit}</span>`
+                        : (currVal > 0
+                            ? `<span class="badge-warn">${currVal.toLocaleString('de-DE')} / ${g.target.toLocaleString('de-DE')} ${g.unit}</span>`
+                            : `<span class="badge-loc">0 / ${g.target.toLocaleString('de-DE')} ${g.unit}</span>`);
+                    const presetJson = JSON.stringify(g.preset).replace(/"/g, '&quot;');
+                    return `<div class="guide-goal-row">
+                        <span style="font-weight:600; color:${isDone ? 'var(--neon-green)' : 'var(--text-main)'};">${isDone ? '✅' : (currVal > 0 ? '🔄' : '⬜')} ${escapeHtml(g.label)}</span>
+                        <span style="display:flex; align-items:center; gap:6px;">${statBadge}<button type="button" class="preset-btn" onclick="loadGuidePresetIntoPlanner('${escapeHtml(g.startItem)}', ${g.startRate}, ${presetJson})" title="Im Projektplaner öffnen">📐</button></span>
+                    </div>`;
+                }).join('');
+
+                const stageAllDone = stageDoneCount === st.goals.length;
+                const isCurr = nextGoal && nextGoal.stage.id === st.id;
+                return `<div class="guide-stage-card ${stageAllDone ? 'is-done' : (isCurr ? 'is-current' : '')}">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                        <strong style="color:${stageAllDone ? 'var(--neon-green)' : (isCurr ? 'var(--neon-cyan)' : 'var(--text-main)')}; font-size:0.84rem;">${escapeHtml(st.title)}</strong>
+                        <span class="badge-loc">${stageDoneCount}/${st.goals.length}</span>
+                    </div>
+                    <div style="font-size:0.72rem; color:var(--text-muted);">${escapeHtml(st.subtitle)}</div>
+                    ${goalsHtml}
+                </div>`;
+            }).join('');
+
+            listEl.innerHTML = stagesHtml;
+
+            if (!nextGoal) {
+                currentStage = GUIDE_STAGES[GUIDE_STAGES.length - 1];
+                if (badge) badge.innerText = 'Endgame ✓';
+                if (hdrEl) hdrEl.innerText = `Alle ${totalGoals} Meilensteine erreicht · Weltraumlift Phase ${gamePhase}`;
+                heroEl.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                        <strong style="font-size:0.96rem; color:var(--neon-green);">👑 Alle Basis- bis Endgame-Ziele erreicht!</strong>
+                        <span class="badge-ok">Weltraumlift Phase ${gamePhase}</span>
+                    </div>
+                    <div style="font-size:0.8rem; color:var(--text-main);">Deine Fabrik läuft auf Endgame-Niveau! Oben rechts unter <strong>🏗 Große Effizienz-Projekte</strong> findest du fertige Baupläne zum Skalieren (inkl. 15.000-MW-Raketentreibstoff).</div>
+                `;
+            } else {
+                const ng = nextGoal.goal;
+                const pct = Math.min(100, Math.round((nextGoal.currVal / ng.target) * 100));
+                if (badge) badge.innerText = `Stufe ${nextGoal.stage.stageNum}`;
+                if (hdrEl) hdrEl.innerText = `Aktuell: Stufe ${nextGoal.stage.stageNum} · ${doneGoals}/${totalGoals} erledigt · Weltraumlift Phase ${gamePhase}`;
+                const powerTight = !ng.isPower && freeHeadroomMW < ng.needMW;
+                const powerWarnHtml = powerTight
+                    ? `<div class="guide-power-warn">⚡ Vorher Strom ausbauen: Dieses Setup braucht ca. ${ng.needMW} MW, du hast aktuell nur ${freeHeadroomMW} MW freien Puffer (${capMW} MW Kapazität / ${Math.round(maxUsedMW)} MW Max.-Last).</div>`
+                    : `<div style="font-size:0.74rem; color:var(--neon-green); font-weight:600;">⚡ Strom-Check OK: Benötigt ca. ${ng.needMW} MW, aktuell ${freeHeadroomMW} MW Puffer frei.</div>`;
+                const presetJson = JSON.stringify(ng.preset).replace(/"/g, '&quot;');
+                const stepsHtml = ng.steps.map(s => `<div class="guide-step-pill">${escapeHtml(s)}</div>`).join('');
+
+                heroEl.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                        <div>
+                            <span style="font-size:0.72rem; color:var(--neon-cyan); font-weight:700; text-transform:uppercase;">👉 Dein nächster sinnvoller Schritt (${escapeHtml(nextGoal.stage.title)})</span>
+                            <div style="font-size:1.02rem; font-weight:800; color:#fff; margin-top:2px;">${escapeHtml(ng.label)} aufbauen (Ziel: ${ng.target.toLocaleString('de-DE')} ${ng.unit})</div>
+                        </div>
+                        <button type="button" class="btn-primary-cyan" onclick="loadGuidePresetIntoPlanner('${escapeHtml(ng.startItem)}', ${ng.startRate}, ${presetJson})">📐 Im Projektplaner rechnen</button>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <div class="power-usage-bar" style="flex:1; margin:0;"><div class="power-usage-fill" style="width:${pct}%;"></div></div>
+                        <span style="font-size:0.76rem; font-weight:700; color:var(--neon-cyan);">Aktuell: ${nextGoal.currVal.toLocaleString('de-DE')} / ${ng.target.toLocaleString('de-DE')} ${ng.unit} (${pct}%)</span>
+                    </div>
+                    ${powerWarnHtml}
+                    <div style="font-size:0.78rem; color:var(--text-main);">💡 <strong>Warum jetzt:</strong> ${escapeHtml(ng.tip)}</div>
+                    <div class="guide-steps-list">${stepsHtml}</div>
+                `;
+            }
+
+            if (megaEl) {
+                megaEl.innerHTML = MEGA_BLUEPRINTS.map(bp => {
+                    const pJson = JSON.stringify(bp.preset).replace(/"/g, '&quot;');
+                    const pOk = freeHeadroomMW >= bp.powerMW || bp.title.includes('MW');
+                    const stepLis = bp.steps.map(s => `<div class="guide-step-pill">${escapeHtml(s)}</div>`).join('');
+                    return `<div class="guide-stage-card">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                            <div>
+                                <strong style="color:#fff; font-size:0.88rem;">${escapeHtml(bp.title)}</strong>
+                                <div style="font-size:0.71rem; color:var(--neon-cyan);">${escapeHtml(bp.tier)}</div>
+                            </div>
+                            <button type="button" class="btn-add-step" style="padding:4px 9px; font-size:0.72rem;" onclick="loadGuidePresetIntoPlanner('${escapeHtml(bp.startItem)}', ${bp.startRate}, ${pJson})">📐 Laden</button>
+                        </div>
+                        <div style="font-size:0.76rem; color:var(--neon-green); font-weight:700;">🎯 Output: ${escapeHtml(bp.output)}</div>
+                        <div style="font-size:0.73rem; color:${pOk ? 'var(--text-muted)' : '#ffb86c'}; font-weight:600;">⚡ Eigenbedarf: ~${bp.powerMW} MW (${pOk ? 'passt in deinen Strom-Puffer' : `achtung: nur ${freeHeadroomMW} MW frei`})</div>
+                        <div style="display:flex; flex-direction:column; gap:4px;">${stepLis}</div>
+                    </div>`;
+                }).join('');
+            }
+        }
+
         // ================= LIVE-SYNC & 5-SEKUNDEN FacMonitoring-COUNTDOWN =================
         let LAST_IS_AUTO_MODE = true;
 
@@ -5935,6 +6506,7 @@
 
             productions = liveData.productions;
             if (liveData.power) { powerData = liveData.power; renderPowerKpi(); }
+            if (liveData.switches) { switchesData = liveData.switches; }
             if (liveData.sink) { sinkData = liveData.sink; renderSinkKpi(); }
             if (liveData.storage) { storageData = liveData.storage; renderStorageView(); }
             if (Array.isArray(liveData.mapLines)) { mapLinesData = liveData.mapLines; }
@@ -5960,6 +6532,7 @@
             if (liveData.nodes) { nodeData = liveData.nodes; renderNodesOverview(); }
             populateDeptDropdown();
             renderDashboard();
+            renderBuildGuide();
 
             restoreScrollPositions(scrollSnap);
 
@@ -6090,7 +6663,8 @@
             de: {
                 nav: {
                     overview: 'Gesamt-Output', lines: 'Produktionslinien', logistics: '🚆 Logistik (Züge/Drohnen/LKW)',
-                    cloud: '☁ Cloud (Depot)', alerts: '⚠ Störungsmelder', changelog: '🕒 Bau-Verlauf',
+                    cloud: '☁ Cloud (Depot)', storage: '📦 Lager & Vorrat', map: '🗺 Fabrik-Karte',
+                    alerts: '⚠ Störungsmelder', changelog: '🕒 Bau-Verlauf', guide: '🧭 Bau-Begleiter',
                     planner: '📐 Projektplaner', notes: 'Team-Notizen', settings: '⚙ Einstellungen'
                 },
                 hdr: {
@@ -6129,7 +6703,8 @@
             en: {
                 nav: {
                     overview: 'Total Output', lines: 'Production Lines', logistics: '🚆 Logistics (Trains/Drones/Trucks)',
-                    cloud: '☁ Cloud Depot', alerts: '⚠ Fault Monitor', changelog: '🕒 Build History',
+                    cloud: '☁ Cloud Depot', storage: '📦 Storage & Stock', map: '🗺 Factory Map',
+                    alerts: '⚠ Fault Monitor', changelog: '🕒 Build History', guide: '🧭 Build Coach',
                     planner: '📐 Project Planner', notes: 'Team Notes', settings: '⚙ Settings'
                 },
                 hdr: {
@@ -6186,7 +6761,8 @@
             const L = I18N[CURRENT_LANG] || I18N.de;
             const navMap = {
                 'btn-overview': L.nav.overview, 'btn-lines': L.nav.lines, 'btn-logistics': L.nav.logistics,
-                'btn-cloud': L.nav.cloud, 'btn-alerts': L.nav.alerts, 'btn-changelog': L.nav.changelog,
+                'btn-cloud': L.nav.cloud, 'btn-storage': L.nav.storage, 'btn-map': L.nav.map,
+                'btn-alerts': L.nav.alerts, 'btn-changelog': L.nav.changelog, 'btn-guide': L.nav.guide,
                 'btn-planner': L.nav.planner, 'btn-notes': L.nav.notes, 'btn-settings': L.nav.settings
             };
             Object.entries(navMap).forEach(([id, txt]) => {
@@ -6290,6 +6866,7 @@
         renderNodesOverview();
         renderNotes();
         initPlanner();
+        renderBuildGuide();
         loadSettingsSafe();
         let wasFreshReload = false;
         try {
